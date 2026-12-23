@@ -1,4 +1,16 @@
 #include "PID.h"
+#include <float.h>
+
+static int PID_Finite(float v)
+{
+    return v == v && v <= FLT_MAX && v >= -FLT_MAX;
+}
+
+static int PID_ConfigValid(const PID_Config *c)
+{
+    return PID_Finite(c->kp) && PID_Finite(c->ki) && PID_Finite(c->kd) &&
+           PID_Finite(c->integral_limit) && PID_Finite(c->integration_window);
+}
 
 static float PID_Clamp(float value, float limit)
 {
@@ -31,7 +43,7 @@ float PID_Compute(PID_Controller *pid, float error, uint32_t dt_ms, float output
 {
     float dt, alpha, derivative, candidate_i, candidate_output, integral_limit;
     if(pid == 0) return 0.0f;
-    if(output_limit <= 0.0f)
+    if(!PID_Finite(output_limit) || output_limit <= 0.0f || !PID_Finite(error) || !PID_ConfigValid(&pid->config))
     {
         PID_Reset(pid);
         return 0.0f;
@@ -47,13 +59,16 @@ float PID_Compute(PID_Controller *pid, float error, uint32_t dt_ms, float output
 
     /* P: present line-position error. */
     pid->p_term = pid->config.kp * error;
+    if(!PID_Finite(pid->p_term)) { PID_Reset(pid); return 0.0f; }
 
     /* D: rate of error change, low-pass filtered to soften digital sensor steps. */
     if(pid->derivative_ready)
     {
         derivative = pid->config.kd * (error - pid->previous_error) / dt;
         alpha = (float)dt_ms / ((float)pid->config.derivative_filter_ms + (float)dt_ms);
+        if(!PID_Finite(derivative)) { PID_Reset(pid); return 0.0f; }
         pid->d_term += alpha * (derivative - pid->d_term);
+        if(!PID_Finite(pid->d_term)) { PID_Reset(pid); return 0.0f; }
     }
     else pid->d_term = 0.0f;
 
@@ -66,16 +81,24 @@ float PID_Compute(PID_Controller *pid, float error, uint32_t dt_ms, float output
         pid->i_term = 0.0f;
         candidate_i = 0.0f;
     }
-    else candidate_i = PID_Clamp(pid->i_term + pid->config.ki * error * dt, integral_limit);
+    else
+    {
+        candidate_i = pid->i_term + pid->config.ki * error * dt;
+        if(!PID_Finite(candidate_i)) { PID_Reset(pid); return 0.0f; }
+        candidate_i = PID_Clamp(candidate_i, integral_limit);
+    }
 
     /* Conditional integration: do not accumulate farther into output saturation.
        Opposite-sign error is allowed to unwind the integral. */
     candidate_output = pid->p_term + candidate_i + pid->d_term;
+    if(!PID_Finite(candidate_output)) { PID_Reset(pid); return 0.0f; }
     if(!((candidate_output > output_limit && error > 0.0f) ||
          (candidate_output < -output_limit && error < 0.0f)))
         pid->i_term = candidate_i;
 
-    pid->output = PID_Clamp(pid->p_term + pid->i_term + pid->d_term, output_limit);
+    candidate_output = pid->p_term + pid->i_term + pid->d_term;
+    if(!PID_Finite(candidate_output)) { PID_Reset(pid); return 0.0f; }
+    pid->output = PID_Clamp(candidate_output, output_limit);
     pid->previous_error = error;
     pid->derivative_ready = 1;
     return pid->output;

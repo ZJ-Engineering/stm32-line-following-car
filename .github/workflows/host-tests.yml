@@ -1,4 +1,4 @@
-name: Host C Unit Tests
+name: Host C & Diagnostics Tests
 
 on:
   push:
@@ -24,3 +24,17 @@ jobs:
         run: |
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
           .\tests\run.ps1 -VisualStudio $vs -AllBlackStop
+
+  diagnostics-node-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Run offline diagnostics CSV tests
+        run: node --test tests/diagnostics.test.cjs
