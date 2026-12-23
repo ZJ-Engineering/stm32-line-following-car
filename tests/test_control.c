@@ -1,5 +1,6 @@
 /* Compile real firmware sources against GPIO/timer mocks, not an algorithm copy. */
 #include <assert.h>
+#include <math.h>
 #include <stdio.h>
 #include "stm32f10x.h"
 #include "Delay.h"
@@ -211,6 +212,34 @@ static void TestPID(void)
     puts("PASS: PID P/I/D terms, dt scaling, integral limits, anti-windup, D filter, zero dt and long-gap reset");
 }
 
+static void TestPIDNonFinite(void)
+{
+    PID_Controller pid;
+    PID_Config config = {0.7f, 0.0f, 0.0f, 10.0f, 50.0f, 0, 10, 50};
+    PID_Config bad;
+    const float inf = INFINITY, nan = NAN;
+    PID_Init(&pid, &config);
+    PID_Compute(&pid, 20.0f, 10, 100.0f);
+    assert(PID_Compute(&pid, nan, 10, 100.0f) == 0.0f && pid.output == 0.0f && pid.derivative_ready == 0);
+    assert(PID_Compute(&pid, inf, 10, 100.0f) == 0.0f);
+    assert(AbsFloat(PID_Compute(&pid, 20.0f, 10, 100.0f) - 14.0f) < 0.001f);
+    assert(PID_Compute(&pid, 20.0f, 10, nan) == 0.0f && pid.p_term == 0.0f);
+    assert(PID_Compute(&pid, 20.0f, 10, inf) == 0.0f);
+    assert(AbsFloat(PID_Compute(&pid, 20.0f, 10, 100.0f) - 14.0f) < 0.001f);
+    bad = config; bad.kp = nan; PID_Init(&pid, &bad);
+    assert(PID_Compute(&pid, 20.0f, 10, 100.0f) == 0.0f);
+    bad = config; bad.kd = 3.0e38f; PID_Init(&pid, &bad);
+    PID_Compute(&pid, 0.0f, 10, 100.0f);
+    assert(PID_Compute(&pid, 1000.0f, 10, 100.0f) == 0.0f && pid.derivative_ready == 0);
+    bad = config; bad.kp = 3.0e38f; PID_Init(&pid, &bad);
+    assert(PID_Compute(&pid, 1000.0f, 10, 100.0f) == 0.0f && pid.p_term == 0.0f);
+    bad = config; bad.ki = 3.0e38f; PID_Init(&pid, &bad);
+    assert(PID_Compute(&pid, 20.0f, 10, 100.0f) == 0.0f && pid.i_term == 0.0f);
+    PID_Init(&pid, &config);
+    assert(AbsFloat(PID_Compute(&pid, 20.0f, 10, 100.0f) - 14.0f) < 0.001f);
+    puts("PASS: PID rejects nonfinite inputs, configuration and term overflow, then recovers");
+}
+
 static void TestCourseAndPIDReset(void)
 {
     int i;
@@ -339,6 +368,7 @@ int main(int argc, char *argv[])
 {
     if(argc == 3) return ReplayCourse(argv[1], argv[2]);
     TestPID();
+    TestPIDNonFinite();
     TestTracking();
     TestCourseAndPIDReset();
     TestKeys();

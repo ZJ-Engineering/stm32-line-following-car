@@ -52,6 +52,36 @@
 
 ---
 
+### 快速上手 / Quick Start（本地离线诊断页）
+
+打开 / Open: `tools/diagnostics/index.html`（浏览器本地打开，离线，无依赖 / local, offline, no dependencies）。
+
+```powershell
+.\tests\run.ps1 -ReplayInput tests/course-demo.csv
+Copy-Item Build/replay-output.csv Build/course-demo-output.csv
+.\tests\run.ps1 -ReplayInput tests/diag-replay-sample.csv
+Copy-Item Build/replay-output.csv Build/diag-sample-output.csv
+```
+
+- 两条命令覆盖同一个 `Build/replay-output.csv`，**对比前先复制**。 / Both write the same `Build/replay-output.csv`; **copy before comparing**.
+- **来源 / Source**：两个样例 CSV 为软件模拟，非实车数据。 / The two sample CSVs are simulated, not hardware captures.
+- **列区别 / Columns**：回放 INPUT = 原始图样（`time_ms,pattern[,action,left_mm_s,right_mm_s,yaw_x10,dist_mm,vbat_mv]`）；回放 OUTPUT 另含 `p,i,d` 与带符号 `left_pwm/right_pwm`；Trace 导出**无** PID 项。 / Replay INPUT = raw patterns; replay OUTPUT adds `p,i,d` and signed PWM; Trace has no PID terms. `time_ms`/`tick_ms` 为 `uint32` ms，PWM 为占空比百分点。
+- 全 0 图样只是提示，不是停车原因（看 `stop`）；`|PWM|=100` 仅是 ±100 指令上限，不是实测饱和；指标仅在受控一致条件下可比。 / An all-zero pattern is advisory, not a stop reason; `|PWM|=100` is the ±100 command limit, not measured saturation; compare metrics only under controlled, identical conditions.
+
+```text
+7 sensors -> filter / error -> PID + Tracker -> motor PWM
+                 \-> Trace (no PID terms)
+Steps actions (action modes only) -> motor PWM
+```
+
+**调参 / Tuning**：Ki=Kd=0 起步，先加 Kp 到轻微摆动后回退；过冲加 Kd；仅持续单边偏差时少量加 Ki；每次改一个参数、条件一致。 / Start Ki=Kd=0, raise Kp to slight oscillation then back off; Kd for overshoot; small Ki only for persistent offset; one change at a time.
+
+**许可 / License**：MIT；外部厂商依赖见 `EXTERNAL_DEPENDENCIES.md`、`THIRD_PARTY_NOTICES.md`，本工具不需要。 / MIT; vendor dependencies are listed there and not needed by this tool.
+
+**PID 异常保护 / PID Guard**：`PID_Compute` 遇到非有限输入、配置值或中间项溢出时清空 PID 状态并返回零修正量（`0.0f`），**不等同于电机关断**（停转仍由基础速度、`Tracker` 停车逻辑与 `SafetyArbiter` 控制）；软件验证结果见 `TEST_RESULTS.md`，实车实验待实测。 / `PID_Compute` resets PID state and returns zero steering correction (`0.0f`) on nonfinite inputs, config, or overflow — **not motor shutoff** (stopping remains governed by base drive, `Tracker`, and `SafetyArbiter`); see `TEST_RESULTS.md` for software verification; hardware tests remain pending.
+
+---
+
 ## 三、从上电到低速首跑的一页式验收表
 
 | 序号 | 验收阶段 | 操作步骤 | 合格判据 | 状态 |

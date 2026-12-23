@@ -45,7 +45,8 @@
 ├── Modules/                 # 可复用模块化控制与传感器协议库
 ├── Examples/                # 模块调用与电赛组合模板
 ├── Ports/                   # 外设引脚与硬件适配层
-├── tests/                   # PC 端 C 单元测试（自带原创桩头 tests/host/stm32f10x.h）、CSV 回放与 run.ps1
+├── tools/diagnostics/       # 零依赖离线 CSV 诊断可视化页（index.html / analysis.js / ui.js / style.css）
+├── tests/                   # PC 端 C 单元测试（自带原创桩头 tests/host/stm32f10x.h）、CSV 回放、Node 诊断测试与 run.ps1
 ├── docs/                    # 调试手册、原理教学、硬件选型与采购清单
 ├── Project.uvprojx          # Keil MDK 工程文件（Target 1）
 ├── build.ps1 / verify-hex.ps1 / release.ps1 / restore-external-deps.ps1
@@ -72,6 +73,30 @@
      .\build.ps1
      .\verify-hex.ps1
      ```
+
+### 离线诊断与 PID 调参快速上手（v0.2）
+
+- **打开工具**：用浏览器直接打开本地文件 `tools/diagnostics/index.html`（离线、无需联网或安装依赖），选择一个 CSV 并手动标注来源。
+- **生成回放输出**（两条命令都会覆盖同一个 `Build/replay-output.csv`，**对比前请先各自复制出来**）：
+  ```powershell
+  .\tests\run.ps1 -ReplayInput tests/course-demo.csv
+  Copy-Item Build/replay-output.csv Build/course-demo-output.csv
+  .\tests\run.ps1 -ReplayInput tests/diag-replay-sample.csv
+  Copy-Item Build/replay-output.csv Build/diag-sample-output.csv
+  node --test tests/diagnostics.test.cjs
+  ```
+- **CSV 来源**：`tests/course-demo.csv`、`tests/diag-replay-sample.csv` 为软件模拟序列，非实车采集；`Trace` 格式结构本身不证明实车采集，须结合实验记录确认来源。
+- **列的区别**：回放**输入**只有原始图样（`time_ms,pattern[,action,...]`）；回放**输出**多出 `p,i,d` 与带符号 `left_pwm/right_pwm`；`Trace` 导出**不含** PID 各项（缺失字段在界面显示为“不可得”，绝不填 0）。时间为 `uint32` 毫秒，PWM 单位为占空比百分点，`pattern` 为 7 位十六进制。
+- **注意**：全 0 图样只是“可能丢线”的提示，不等于停车原因（以 `stop` 列为准）；`|PWM|=100` 仅表示命令到达上限，不代表实测电机饱和；不同运行的指标仅在来源和类型一致且测试条件受控时才可比较。本工具与回放不含任何实车结论。
+- **数据流**：
+  ```text
+  七路灰度 -> 滤波 / 误差 -> PID + Tracker -> 电机 PWM
+                  \-> Trace 记录（不含 PID 项）
+  Steps 动作（仅动作模式）-> 电机 PWM
+  ```
+- **PID 调参**：先 Ki=Kd=0，从小 Kp 起调到刚好跟线、开始轻微摆动，再回退一些；摆动或过冲时加 Kd；稳态长期偏向一侧再少量加 Ki（积分有窗口与限幅）。每次只改一个参数，并保持同样的线路、电量和速度后再比较。
+- **许可与依赖**：全部文件为 [MIT](LICENSE)；ST SPL / CMSIS / 字模等外部依赖见 [`EXTERNAL_DEPENDENCIES.md`](EXTERNAL_DEPENDENCIES.md) 与 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)，诊断工具与回放不需要它们。
+- **PID 异常保护说明**：`PID_Compute` 遇到非有限输入、非法配置或中间项溢出（NaN/Inf）时会清空 PID 内部状态并返回零修正量（`0.0f`），在配置有效时于下一有效采样恢复；**注意：返回零修正量仅表示转向修正为 0，不等同于电机关断**（电机停转仍由基础速度、`Tracker` 停车逻辑与 `SafetyArbiter` 控制）。软件验证结果见 [`TEST_RESULTS.md`](TEST_RESULTS.md)，真实硬件实验尚未执行。
 
 ### 已知限制与未来计划
 
@@ -112,6 +137,30 @@ An **STM32F103C8T6** four-wheel differential-drive line-following car firmware (
   ```
 - **Firmware build (Keil MDK ARMCC 5)**: Non-OSI vendor dependencies (`Library/`, `Start/`, ST template files `User/stm32f10x_conf.h` / `stm32f10x_it.*`, and `Hardware/OLED_Font.h`) are intentionally excluded from this public repository. Follow [`EXTERNAL_DEPENDENCIES.md`](EXTERNAL_DEPENDENCIES.md) to restore them locally via `.\restore-external-deps.ps1`, then open `Project.uvprojx` (`Target 1`) or run `.\build.ps1` and `.\verify-hex.ps1`.
 - See [`TEST_RESULTS.md`](TEST_RESULTS.md) for verified build footprint (16.39 kB ROM) and test coverage.
+
+### Offline Diagnostics & PID Tuning Quick Start (v0.2)
+
+- **Open the tool**: open `tools/diagnostics/index.html` locally in a browser (offline, no dependencies), pick a CSV and label its source manually.
+- **Replay commands** (both overwrite the same `Build/replay-output.csv`; **copy each output before comparing**):
+  ```powershell
+  .\tests\run.ps1 -ReplayInput tests/course-demo.csv
+  Copy-Item Build/replay-output.csv Build/course-demo-output.csv
+  .\tests\run.ps1 -ReplayInput tests/diag-replay-sample.csv
+  Copy-Item Build/replay-output.csv Build/diag-sample-output.csv
+  node --test tests/diagnostics.test.cjs
+  ```
+- **CSV sources**: `tests/course-demo.csv` and `tests/diag-replay-sample.csv` are software-simulated sequences, not hardware captures; a `Trace` schema alone does not prove physical hardware capture and must be confirmed against bench/track notes.
+- **Columns**: replay **INPUT** holds raw patterns only (`time_ms,pattern[,action,...]`); replay **OUTPUT** adds `p,i,d` and signed `left_pwm/right_pwm`; a **Trace** export has **no** PID terms (missing fields render as unavailable, never coerced to `0`). Time is `uint32` ms, PWM is duty-percent points, `pattern` is 7-bit hex.
+- **Caveats**: an all-zero pattern is only an advisory, not a stop reason (see the `stop` column); `|PWM|=100` means the command reached its ±100 limit, not measured motor saturation; compare metrics across runs only for matching data kinds/sources under controlled, identical conditions. No hardware conclusions are made.
+- **Data flow**:
+  ```text
+  7 sensors -> filter / error -> PID + Tracker -> motor PWM
+                  \-> Trace record (no PID terms)
+  Steps actions (action modes only) -> motor PWM
+  ```
+- **PID tuning**: start with Ki=Kd=0 and raise Kp until the car follows with slight oscillation, then back off; add Kd against overshoot; add a little Ki only for persistent one-sided offset (integral is windowed and limited). Change one parameter at a time under the same track, battery and speed.
+- **License & dependencies**: all files are [MIT](LICENSE); vendor dependencies (ST SPL / CMSIS / font) are listed in [`EXTERNAL_DEPENDENCIES.md`](EXTERNAL_DEPENDENCIES.md) and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md); the diagnostics tool and replay do not need them.
+- **PID nonfinite guard note**: `PID_Compute` resets internal PID state and returns zero steering correction (`0.0f`) on NaN/Inf inputs, nonfinite config, or intermediate term overflow, recovering on the next valid sample when config is valid. **Note: returning zero correction is not motor shutoff** (motor stopping remains governed by base speed, `Tracker` stop logic, and `SafetyArbiter`). See [`TEST_RESULTS.md`](TEST_RESULTS.md) for software verification status; physical hardware tests are not yet performed.
 
 ### Known Limitations & Roadmap
 

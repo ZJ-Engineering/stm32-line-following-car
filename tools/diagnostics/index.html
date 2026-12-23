@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>STM32 循迹数据分析</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">跳到主内容</a>
+
+  <header class="app-header">
+    <div class="header-inner">
+      <h1>STM32 循迹数据分析</h1>
+    </div>
+  </header>
+
+  <main id="main-content" class="container">
+    <!-- 主文件选择与来源分类 -->
+    <section class="panel" aria-labelledby="loader-heading">
+      <div class="panel-header">
+        <h2 id="loader-heading">加载 CSV</h2>
+        <span class="badge">文件仅在本机读取</span>
+      </div>
+
+      <div class="controls-grid">
+        <div class="field">
+          <label for="primary-file">选择项目 CSV 文件（回放输入 / 回放输出 / Trace）</label>
+          <input id="primary-file" type="file" accept=".csv,text/csv">
+        </div>
+
+        <div class="field">
+          <label for="primary-source-class">文件来源分类（由用户确认，系统不猜实车）</label>
+          <select id="primary-source-class">
+            <option value="unspecified">未指定（待用户确认）</option>
+            <option value="demo-sim">软件演示 / 模拟样例</option>
+            <option value="pc-replay">PC 回放输出（非物理仿真）</option>
+            <option value="hw-unverified">实车采集（待人工核实）</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="clear-primary-btn">操作</label>
+          <button id="clear-primary-btn" type="button">清空当前视图</button>
+        </div>
+      </div>
+
+      <div id="primary-status" class="status-box" role="status" aria-live="polite">
+        请选择一个项目 CSV 文件（例如 Build/replay-output.csv、tests/course-demo.csv 或 Trace 导出）。
+      </div>
+      <div id="primary-error" class="status-box is-error hidden" role="alert" aria-live="assertive"></div>
+      <div id="primary-badges" class="badge-row hidden"></div>
+      <div id="primary-guidance" class="guidance-box hidden"></div>
+      <ul id="primary-warnings" class="warnings-list hidden" aria-label="解析提示"></ul>
+    </section>
+
+    <!-- 概要指标与周期 -->
+    <section id="summary-section" class="panel hidden" aria-labelledby="summary-heading">
+      <div class="panel-header">
+        <h2 id="summary-heading">周期与概要指标</h2>
+        <span id="summary-schema-note" class="badge"></span>
+      </div>
+      <div id="metrics-grid" class="metrics-grid"></div>
+      <div class="chart-caption">
+        语义说明：缺失字段显示为“不可得”，绝不等同于 0；|PWM|=100 仅代表命令值到达上限（不代表实测电机饱和，也不反推 PID）；丢线仅按图样 0x00 推断，并非固件 Tracker 状态机判定。
+      </div>
+    </section>
+
+    <!-- 误差/图样时间线 -->
+    <section id="timeline-section" class="panel hidden" aria-labelledby="timeline-heading">
+      <div class="panel-header">
+        <h2 id="timeline-heading">误差与事件时间线</h2>
+        <div class="legend-row" aria-label="时间线图例">
+          <span class="legend-item"><span class="swatch" style="background:#0f5cc0"></span>误差 error</span>
+          <span class="legend-item"><span class="swatch swatch-marker" style="background:#d97706"></span>丢线候选 (0x00)</span>
+          <span class="legend-item"><span class="swatch swatch-marker" style="background:#dc2626"></span>停车 (stop!=0)</span>
+          <span class="legend-item"><span class="swatch swatch-marker" style="background:#6b21a8"></span>|PWM|=100 命令上限</span>
+        </div>
+      </div>
+      <div id="error-chart-container" class="chart-wrap" tabindex="0" aria-label="误差与事件图，可横向滚动"></div>
+      <div id="error-chart-caption" class="chart-caption"></div>
+    </section>
+
+    <!-- 左右 PWM 曲线 -->
+    <section id="pwm-section" class="panel hidden" aria-labelledby="pwm-heading">
+      <div class="panel-header">
+        <h2 id="pwm-heading">左右有符号 PWM 指令</h2>
+        <div class="legend-row" aria-label="PWM 图例">
+          <span class="legend-item"><span class="swatch" style="background:#0369a1"></span>left_pwm</span>
+          <span class="legend-item"><span class="swatch" style="background:#c2410c"></span>right_pwm</span>
+          <span class="legend-item"><span class="swatch swatch-marker" style="background:#6b21a8"></span>|PWM|=100</span>
+          <span class="legend-item"><span class="swatch swatch-marker" style="background:#d97706"></span>丢线候选</span>
+          <span class="legend-item"><span class="swatch swatch-marker" style="background:#dc2626"></span>停车</span>
+        </div>
+      </div>
+      <div id="pwm-chart-container" class="chart-wrap" tabindex="0" aria-label="PWM 指令图，可横向滚动"></div>
+      <div id="pwm-chart-caption" class="chart-caption"></div>
+    </section>
+
+    <!-- P / I / D 分量（仅在存在时显示） -->
+    <section id="pid-section" class="panel hidden" aria-labelledby="pid-heading">
+      <div class="panel-header">
+        <h2 id="pid-heading">PID 原始分量（P / I / D）</h2>
+        <div class="legend-row" aria-label="PID 图例">
+          <span class="legend-item"><span class="swatch" style="background:#1d4ed8"></span>P</span>
+          <span class="legend-item"><span class="swatch" style="background:#0f766e"></span>I</span>
+          <span class="legend-item"><span class="swatch" style="background:#b45309"></span>D</span>
+        </div>
+      </div>
+      <div id="pid-chart-container" class="chart-wrap" tabindex="0" aria-label="PID 分量图，可横向滚动"></div>
+      <div class="chart-caption">
+        仅在数据包含 P/I/D 列且存在非空值时展示原始分量；界面不从 P/I/D 反推或合成最终 PID 输出。
+      </div>
+    </section>
+
+    <!-- 采样明细表 -->
+    <section id="table-section" class="panel hidden" aria-labelledby="table-heading">
+      <div class="panel-header">
+        <h2 id="table-heading">采样明细与事件筛选</h2>
+        <div class="table-toolbar">
+          <label class="checkbox-label" for="filter-events-only">
+            <input id="filter-events-only" type="checkbox">
+            仅看标记事件（丢线 / 停车 / |PWM|=100）
+          </label>
+          <span id="table-count-label" class="badge"></span>
+        </div>
+      </div>
+      <div class="table-scroll" tabindex="0" aria-label="采样明细表格滚动区域">
+        <table>
+          <thead id="sample-thead"></thead>
+          <tbody id="sample-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 可选第二 CSV 对比 -->
+    <section class="panel" aria-labelledby="compare-heading">
+      <details id="compare-details" class="compare-details">
+        <summary id="compare-heading">对比第二份 CSV</summary>
+        <div class="compare-body">
+          <div class="controls-grid">
+            <div class="field">
+              <label for="compare-file">选择对比 CSV 文件 (B)</label>
+              <input id="compare-file" type="file" accept=".csv,text/csv">
+            </div>
+            <div class="field">
+              <label for="compare-source-class">对比文件来源分类 (B)</label>
+              <select id="compare-source-class">
+                <option value="unspecified">未指定（待用户确认）</option>
+                <option value="demo-sim">软件演示 / 模拟样例</option>
+                <option value="pc-replay">PC 回放输出（非物理仿真）</option>
+                <option value="hw-unverified">实车采集（待人工核实）</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="clear-compare-btn">操作</label>
+              <button id="clear-compare-btn" type="button">清空对比文件</button>
+            </div>
+          </div>
+
+          <div id="compare-status" class="status-box" role="status" aria-live="polite">
+            先加载主文件 (A)，再选择对比文件 (B) 查看可比指标差值 (B - A)。
+          </div>
+          <div id="compare-error" class="status-box is-error hidden" role="alert" aria-live="assertive"></div>
+          <div id="compare-table-wrap" class="table-scroll hidden" tabindex="0" aria-label="双文件指标对比表">
+            <table>
+              <thead id="compare-thead"></thead>
+              <tbody id="compare-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </details>
+    </section>
+  </main>
+
+  <script src="analysis.js"></script>
+  <script src="ui.js"></script>
+</body>
+</html>

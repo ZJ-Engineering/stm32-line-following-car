@@ -30,7 +30,8 @@ typedef struct {
 void PID_Init(PID_Controller *pid, const PID_Config *config);
 void PID_Reset(PID_Controller *pid);
 /* dt_ms=0 does not advance state; an excessive gap restarts I/D.
-   output_limit is a nonnegative, symmetric limit for this control step. */
+   output_limit is a nonnegative, symmetric limit for this control step.
+   Nonfinite inputs, configuration or arithmetic reset state and return zero correction. */
 float PID_Compute(PID_Controller *pid, float error, uint32_t dt_ms, float output_limit);
 
 #endif
