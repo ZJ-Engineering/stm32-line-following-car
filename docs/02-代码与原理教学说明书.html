@@ -1,0 +1,193 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>XC 四轮循迹小车：代码与原理教学说明书</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:#1b2838;font:16px/1.9 "Microsoft YaHei","Segoe UI",sans-serif}header{background:#16354d;color:#fff;padding:22px 5vw}header b{font-size:22px}header p{margin:4px 0;opacity:.85;font-size:14px}.layout{display:grid;grid-template-columns:255px minmax(0,960px);gap:30px;max-width:1320px;margin:30px auto;padding:0 22px}nav{position:sticky;top:20px;align-self:start;max-height:90vh;overflow:auto;background:#fff;border:1px solid #dbe4ed;padding:18px;border-radius:10px;font-size:13px}nav a{display:block;padding:6px 0;text-decoration:none;color:#245471}main{min-width:0;background:white;border:1px solid #dbe4ed;border-radius:12px;padding:30px 40px}h1{font-size:28px;line-height:1.45}h2{font-size:22px;border-bottom:2px solid #dceaf2;padding-bottom:8px;margin-top:42px;scroll-margin-top:20px}h3{font-size:18px;margin-top:28px}a{color:#08658f;overflow-wrap:anywhere}p{margin:12px 0}code{font-family:Consolas,monospace;background:#edf3f8;padding:2px 5px;border-radius:4px;overflow-wrap:anywhere}pre{background:#142b3d;color:#e6eff7;border-radius:8px;padding:18px;overflow:auto;font:13px/1.7 Consolas,monospace;white-space:pre-wrap}pre code{background:none;padding:0;overflow-wrap:normal}.table{overflow-x:auto;margin:20px 0}table{width:100%;border-collapse:collapse;font-size:14px}th,td{border:1px solid #d5e0ea;padding:10px 12px;text-align:left;vertical-align:top}th{background:#eaf2f8;color:#16354d}tr:nth-child(even){background:#f8fafc}li{margin:7px 0}footer{font-size:13px;color:#637487;border-top:1px solid #ddd;margin-top:40px;padding-top:15px}@media(max-width:850px){.layout{display:block;padding:0 12px}nav{position:static;max-height:240px;margin-bottom:20px}main{padding:20px}h1{font-size:24px}}@media print{body{background:white;font-size:11pt}.layout{display:block;margin:0;padding:0;max-width:none}header,nav{display:none}main{border:0;padding:0}h2{break-after:avoid}table,pre{font-size:9pt}tr{break-inside:avoid}@page{size:A4;margin:16mm}}
+</style></head><body><header><b>XC · 四轮循迹小车</b><p>完整 PID 与路况策略版 · 离线说明书 · 代码测试不能代替实车验证</p></header><div class="layout"><nav><a href='#section-1'>XC 四轮循迹小车：代码与原理教学说明书</a>
+<a href='#section-2'>1. 先建立整体认识</a>
+<a href='#section-3'>2. 工程各文件负责什么</a>
+<a href='#section-4'>3. GPIO、数字输入与电平含义</a>
+<a href='#section-5'>4. 为什么要滤波</a>
+<a href='#section-6'>5. 七路如何变成一个字节</a>
+<a href='#section-7'>6. 加权偏差怎么算</a>
+<a href='#section-8'>7. 鱼骨线为什么要先选主干</a>
+<a href='#section-9'>8. P、I、D 分别负责什么</a>
+<a href='#section-13'>9. 完整 PID 怎么接到左右轮</a>
+<a href='#section-14'>10. 积分饱和、限幅和状态重置</a>
+<a href='#section-15'>11. 路况策略为什么在 PID 外面</a>
+<a href='#section-16'>12. PWM 和电机方向是两件事</a>
+<a href='#section-17'>13. 主循环、定时器和中断如何协作</a>
+<a href='#section-18'>14. 按键状态机怎样避免误动作</a>
+<a href='#section-19'>15. 建议按这个顺序阅读和动手</a>
+<a href='#section-20'>16. 测试能证明什么、不能证明什么</a>
+<a href='#section-21'>17. GitHub 参考怎样用到这里</a>
+<a href='#section-22'>18. 自测题</a>
+</nav><main><h1 id='section-1'>XC 四轮循迹小车：代码与原理教学说明书</h1>
+<p>目标：能沿着“读传感器 → 算偏差 → 判断路况 → 算 PID → 分配左右轮 → 输出 PWM”的链路，解释每一步为什么这样写，并能自己调试。配套使用说明见同目录第一份手册。</p>
+<h2 id='section-2'>1. 先建立整体认识</h2>
+<p>小车不是看到黑线就直接左转或右转。七个传感器只告诉程序七个位置是深色还是浅色。程序必须把它们变成位置偏差，再把偏差变成左右轮不同的驱动强度。</p>
+<p>正常控制链：</p>
+<pre><code>
+HJ-XJ7 七路数字输入
+        ↓ 采样、投票滤波
+黑线分布 → 主干区域 → 加权位置偏差 e
+        ↓ 路况判断
+普通曲线：PID       急弯/交叉/断线：对应策略
+        ↓
+左轮 PWM 指令、右轮 PWM 指令
+        ↓
+A+C 左侧电机、B+D 右侧电机
+        ↓
+小车改变姿态 → 传感器下一次读取
+</code></pre>
+<p>这是依赖黑线位置反馈的闭环。电机没有编码器，因此轮速本身没有被测量：程序发送 60% PWM，不知道电机到底每分钟转多少圈。循迹 PID 与轮速 PID 是两件事。</p>
+<h2 id='section-3'>2. 工程各文件负责什么</h2>
+<div class="table"><table><thead><tr><th>文件</th><th>责任</th><th>学习时先找的函数</th></tr></thead><tbody>
+<tr><td>User/main.c</td><td>初始化、按键、周期调度、显示</td><td>main、HandleKey、StopCar</td></tr>
+<tr><td>Hardware/GraySensor.c</td><td>读七路输入、滤波、选主干、算误差、路况策略</td><td>GraySensor_UpdateAll、SelectTrunk、GraySensor_CalculateError、GraySensor_CalculateTrackingSpeeds</td></tr>
+<tr><td>System/PID.c</td><td>独立 P/I/D 算法及状态保护</td><td>PID_Init、PID_Reset、PID_Compute</td></tr>
+<tr><td>Hardware/motor.c</td><td>将左右速度映射到四轮和方向引脚</td><td>Motor_SetSpeed、Motor_SetLeftRight</td></tr>
+<tr><td>Hardware/PWM.c</td><td>配置定时器并写比较寄存器</td><td>PWM_Init、PWM_SetMotorA/B/C/D</td></tr>
+<tr><td>Hardware/key.c</td><td>两个按键的电平、消抖、长短按、组合键</td><td>Key_GetEvent</td></tr>
+<tr><td>System/Delay.c</td><td>微秒计数与毫秒节拍</td><td>Delay_Init、Delay_GetTick</td></tr>
+<tr><td>User/stm32f10x_it.c</td><td>中断入口</td><td>SysTick_Handler</td></tr>
+<tr><td>Hardware/OLED.c</td><td>显示字符及范围检查</td><td>OLED_ShowChar</td></tr>
+<tr><td>Start、Library</td><td>启动、系统时钟、芯片定义和标准外设库</td><td>SystemInit、SystemCoreClockUpdate</td></tr>
+</tbody></table></div>
+<p>原模板 Timer.c 和 CountSensor.c 仍可能留在磁盘中，但未加入活动工程，避免它们重新配置 TIM2 或调用旧按键接口。磁盘上有文件不代表它参与编译，是否加入 Project.uvprojx 才决定它是否进入程序。</p>
+<h2 id='section-4'>3. GPIO、数字输入与电平含义</h2>
+<p>每一路灰度输出接到一个 GPIO 输入。读取函数返回 0 或 1，本程序不需要 ADC。HJ-XJ7 模块上的比较器已经把反射强弱转换成数字电平，电位器调节的是这个硬件判断阈值。</p>
+<p>GPIO_Mode_IPU 表示输入并启用内部上拉，不是把模块的 5 V 输出自动变成 3.3 V。电气兼容仍要由供电或电平转换保证。</p>
+<p>注意两个概念：<code>digital_value=1</code> 表示检测到黑线；<code>SensorStatus</code> 是一个枚举，SENSOR_ON_BLACK 的枚举数值恰好为 0。不要混用枚举值与 GPIO 的原始电平。</p>
+<h2 id='section-5'>4. 为什么要滤波</h2>
+<p>程序每次对每一路读三次，每次之间间隔约 10 微秒，多数为高才认为本次读到高。然后保存最近三帧，用三帧多数票得到最终结果。</p>
+<p>例如某路历史是 1、1、1，突然读到一帧 0，历史变成 0、1、1，多数仍为 1；只有再连续读到 0，结果才变为 0。它能压制单帧噪声，也引入响应延迟。不能无限加长窗口，否则急弯会反应迟钝。</p>
+<p>首次读取会用真实输入填满历史。如果先把历史都填成 0，上电时即使车在线上也可能先被误判丢线。</p>
+<h2 id='section-6'>5. 七路如何变成一个字节</h2>
+<p>下标从物理右到左为 0～6，每个黑线状态占一位：</p>
+<pre><code>
+物理：最左   左2   左1   中心   右1   右2   最右
+位号：bit6   bit5  bit4  bit3   bit2  bit1  bit0
+中心黑：0001000 = 0x08
+全白：  0000000 = 0x00
+全黑：  1111111 = 0x7F
+</code></pre>
+<p>位掩码不是数量。例如低三位 100 的数值是 4，但实际只有一个探头检测到黑线。原代码曾直接比较位掩码大小，本版使用 CountBits 逐位统计，避免这种错误。</p>
+<h2 id='section-7'>6. 加权偏差怎么算</h2>
+<p>传感器下标从右到左对应权重：-100、-67、-33、0、33、67、100。把有效主干区域中检测到黑线的权重相加，再除以探头数量：</p>
+<pre><code>
+e = Σ(该探头的权重 &#215; 黑线状态) / 有效黑线探头数量
+</code></pre>
+<div class="table"><table><thead><tr><th>有效黑线位置</th><th>误差示例</th><th>意义</th></tr></thead><tbody>
+<tr><td>只有中心</td><td>0</td><td>主线居中</td></tr>
+<tr><td>只有中心左侧</td><td>+33</td><td>需要向左修正</td></tr>
+<tr><td>中心与中心左侧</td><td>约 +16</td><td>稍偏左</td></tr>
+<tr><td>只有最左</td><td>+100</td><td>极左，通常进入急弯策略</td></tr>
+<tr><td>只有中心右侧</td><td>-33</td><td>向右修正</td></tr>
+</tbody></table></div>
+<p>正误差意味着线在车左侧，因此程序降低左轮指令、提高右轮指令；不要把“车偏左”与“线在左”混为一谈。</p>
+<p>整数平均会截断小数，e 仍是分级而非真正连续量。七路数字阵列不能提供相机一样的几何信息。</p>
+<h2 id='section-8'>7. 鱼骨线为什么要先选主干</h2>
+<p>假设检测到中心线，同时两端有侧枝：模式 1001001。若直接对全部黑点平均，某些不对称分支会把误差拉向侧面。SelectTrunk 把黑点分成连续段，优先选择距离中心最近的段；同距时合并，保持左右对称。</p>
+<p>连接到主线的侧枝不能用连续段完全分离。因此程序在刚才主线居中、当前中心仍黑且偏差突然扩大时，用 40 ms 确认窗口：短时变化先降速直行，持续同侧偏差再允许转弯。</p>
+<p>这是利用历史做的启发式规则，不是通用图形识别。真实弯道与侧枝可能产生相同序列。没有中心主干、很长侧枝、交叉口要求选方向等情况仍需要额外赛道规则或更多感知信息。</p>
+<h2 id='section-9'>8. P、I、D 分别负责什么</h2>
+<h3 id='section-10'>P：偏差越大，当前修正越强</h3>
+<pre><code>
+P = Kp &#215; e
+</code></pre>
+<p>Kp=0.70、e=33 时，P=23.1 个 PWM 百分点。P 太小可能修正不足，太大可能出现左右摆动。实际效果还受基础速度、轮胎和传感器位置影响。</p>
+<h3 id='section-11'>I：累积持续偏差，保留一个补偿量</h3>
+<pre><code>
+I_new = I_old + Ki &#215; e &#215; dt
+</code></pre>
+<p>Ki=0.15、e=33、dt=0.01 秒时，每次增加 0.0495 个 PWM 百分点。若误差持续一秒，未触发限幅时约累积 4.95 个百分点。</p>
+<p>I 不是把所有转弯历史一直背着走。这里把 I 限制到正负 15；误差大于积分窗口、丢线、交叉和急弯等情况会清零相关历史。普通跟线时即使误差瞬时回到 0，I 可以暂时保留补偿，等待后续反馈使它继续调整。</p>
+<h3 id='section-12'>D：根据偏差变化速度修正</h3>
+<pre><code>
+D_raw = Kd &#215; (e − e_old) / dt
+</code></pre>
+<p>例如 10 ms 内误差从 0 跳到 30，Kd=0.002，原始 D=6。数字探头容易产生阶跃，因此 D 还经过一阶滤波：</p>
+<pre><code>
+alpha = dt_ms / (filter_ms + dt_ms)
+D_new = D_old + alpha &#215; (D_raw − D_old)
+</code></pre>
+<p>滤波时间 20 ms、dt=10 ms 时 alpha=1/3，第一步 D 从 0 变成 2，之后按输入变化继续更新。首次有效样本不计算历史差分，避免把复位前的旧误差当成当前变化。</p>
+<h2 id='section-13'>9. 完整 PID 怎么接到左右轮</h2>
+<pre><code>
+修正量 u = 限幅(P + I + D)
+巡航量 cruise = base − abs(e) &#215; base / 300
+左指令 = cruise − u
+右指令 = cruise + u
+</code></pre>
+<p>左右最终限制到 0～100，并对外侧允许的最高速度再限幅。正常情况下每个周期最多变化 6 个百分点；归零停车及部分异常处理不慢慢等待斜坡。</p>
+<p>e=33、base=60、刚开始且尚无 D 历史时，cruise 经整数计算为 54，P≈23.1，第一步 I≈0.0495，u 取整约 23。目标左轮约 31，右轮原计算约 77，再受外侧上限约束到 75。实际当帧输出还会受原速度和斜坡限制，不能只看公式就认为电机立即到了该速度。</p>
+<p>这也是为什么相同 PID 参数配不同基础速度，实车表现可能不同。</p>
+<h2 id='section-14'>10. 积分饱和、限幅和状态重置</h2>
+<p>若输出已经到上限，再积累同方向误差并不能让电机更快，却可能在误差反向时造成长时间恢复。本版采用两层限制：</p>
+<ol>
+<li>I 项自身限制到配置的范围，并受当前可用输出范围约束。</li>
+<li>若候选输出超出上限且误差还在把它向上推，不接受这次积分；反向误差仍可解除积累。</li>
+</ol>
+<p>这叫条件积分防饱和。它不是保证所有非线性、轮胎打滑、速度斜坡都会被完美补偿；实车仍需要检查。</p>
+<div class="table"><table><thead><tr><th>状态</th><th>PID 历史处理</th></tr></thead><tbody>
+<tr><td>普通直线、曲线</td><td>保留 I，正常更新 P/I/D</td></tr>
+<tr><td>急弯、交叉口、鱼骨确认期、丢线</td><td>重置 PID，改用相应路况策略</td></tr>
+<tr><td>手动停车、模式切换、重新启动</td><td>重置，避免旧积分带入新一次运行</td></tr>
+<tr><td>dt=0</td><td>不推进积分或差分历史</td></tr>
+<tr><td>计算间隔超过 50 ms</td><td>重置历史，只按一个标称周期恢复，避免一次积累长时间误差</td></tr>
+</tbody></table></div>
+<h2 id='section-15'>11. 路况策略为什么在 PID 外面</h2>
+<p>全白时没有有效位置误差，如果简单给 PID 一个 e=0，它会误以为车已居中；全黑时平均误差也可能为 0，但它可能是交叉口。因此先区分状态，再决定是否执行 PID。</p>
+<p>当前逻辑的优先关系可以理解为：已停车/速度为零 → 特殊全黑终点（可选）→ 全白断线 → 正常有效读数中的侧枝确认、交叉、急弯或 PID。</p>
+<p>全黑默认通过交叉，连续宽黑 1200 ms 才按异常超时停车。短断线前 80 ms 保持丢线前左右比例，之后按最后偏向找线，总计 800 ms 后保持停车。这些都是时间规则，能跨过的物理距离不是固定值。</p>
+<p>在需要全黑终点的另一种赛道上，设置 TRACK_ALL_BLACK_IS_STOP=1，会启用 30 ms 全黑确认停车；此时全黑交叉口也会停车。这是赛道语义选择，不是同时自动识别了两种形状。</p>
+<h2 id='section-16'>12. PWM 和电机方向是两件事</h2>
+<p>PWM 调节有效驱动强度；TB6612 的 IN1/IN2 决定驱动方向。把占空比从 x 改为 100−x，只会改变强度，不会把同一方向变成反方向。</p>
+<p>72 MHz 定时器时钟、预分频 PSC=71、ARR=99 时：</p>
+<pre><code>
+PWM 频率 = 72,000,000 / (71+1) / (99+1) = 10,000 Hz
+占空比 = CCR / (ARR+1)
+</code></pre>
+<p>因此 CCR=0 是 0%，CCR=60 是 60%，CCR=100 才是完整 100%。这里允许比较值比 ARR 大 1，不是越界数组。</p>
+<p>Motor_SetLeftRight 将左指令发给 A、C，右指令发给 B、D。单轮方向校正宏只改变方向引脚选择，不改变 PID 的正负定义。刹车函数将同一电机的两路方向输入置高并令 PWM 为零，依据 TB6612 真值表进入制动状态。</p>
+<h2 id='section-17'>13. 主循环、定时器和中断如何协作</h2>
+<div class="table"><table><thead><tr><th>资源</th><th>本工程用途</th></tr></thead><tbody>
+<tr><td>TIM2 CH3/CH4</td><td>PA2、PA3，左侧电机 PWM</td></tr>
+<tr><td>TIM1 CH1/CH4</td><td>PA8、PA11，右侧电机 PWM</td></tr>
+<tr><td>TIM4</td><td>自由运行计数器，提供微秒延时；没有启用它的引脚输出</td></tr>
+<tr><td>SysTick</td><td>1 ms 中断，维护毫秒计数</td></tr>
+</tbody></table></div>
+<p>主循环持续扫描按键。时间差达到 10 ms 时采样并控制一次，达到 100 ms 时生成新的显示内容，每次循环最多发送一个变化字符。</p>
+<p>这样不会在控制过程中用 Delay_ms(100) 阻塞，也不会一次把整屏刷新都塞在两次电机控制之间。这是基于时间的协作式调度，不是 RTOS，也不能声称绝无调度抖动。</p>
+<p>使用无符号差值 <code>(uint32_t)(now - previous)</code>，可以正确处理正常间隔内的毫秒计数回绕。TIM4 延时同样通过无符号短整数差值处理计数器回绕。</p>
+<h2 id='section-18'>14. 按键状态机怎样避免误动作</h2>
+<p>Key_GetEvent 先记录候选电平；持续稳定约 20 ms 才更新稳定状态。稳定按下后记录真实毫秒时间。短按在释放时触发；持续达到 800 ms 则触发一次长按，并标记已处理。</p>
+<p>两个键都稳定按下时优先产生组合停车事件，并抑制之后各自释放产生的单键事件。否则“停车时松开其中一个键”可能被当成加速或启动，这是组合键必须处理的细节。</p>
+<h2 id='section-19'>15. 建议按这个顺序阅读和动手</h2>
+<ol>
+<li>读 User/main.c 的 main，画出初始化和循环顺序。</li>
+<li>用 OLED 观察传感器，手动预测 e 的正负，再对照程序。</li>
+<li>读 motor.c 与 PWM.c，解释左转时哪侧应该变慢。</li>
+<li>读 PID.h 的结构体，再读 PID_Compute 的 P、D、I、条件积分和输出限幅。</li>
+<li>在 Keil Watch 中观察 tracking_pid 的 p_term、i_term、d_term、output；状态转入丢线或交叉时检查历史是否归零。</li>
+<li>运行 tests/run.ps1，逐个读 TestPID 和 TestCourseAndPIDReset，理解输入、预期和断言。</li>
+<li>最后在实车上只改一个参数，记录现象，不同时修改传感器顺序、方向和增益。</li>
+</ol>
+<p>可以先将 Ki 临时设为 0 对照 PD，再恢复小 Ki 观察持续偏差的修正；这属于实验对照，不代表最终固件缺少 I 项。实验前保留可用参数，实验后重新编译和下载。</p>
+<h2 id='section-20'>16. 测试能证明什么、不能证明什么</h2>
+<p>测试直接编译本工程 C 源码，只把 GPIO、计时和屏幕替换为主机模拟接口。覆盖 P/I/D、时间单位、积分限幅与反向解除、输出饱和、D 滤波、状态重置、128 种传感器组合左右对称、鱼骨短分支与持续真弯、断线、交叉、按键和四路 PWM。</p>
+<p>它们能帮助发现代码逻辑回归，但没有模拟真实车辆质量、摩擦、供电波动、轮胎打滑和探头反射。因此不能证明“所有赛道都能跑通”，也不能替代实车调参。</p>
+<h2 id='section-21'>17. GitHub 参考怎样用到这里</h2>
+<p>实际查阅了 <a href="https://github.com/br3ttb/Arduino-PID-Library/blob/master/PID_v1.cpp">Arduino PID 源码</a> 和 <a href="https://github.com/sametoguten/STM32-Line-Follower-with-PID/blob/main/LineFollower/Core/Src/main.c">STM32 循迹 PID 示例</a>，对照了 P/I/D、采样周期、积分与输出限幅、左右差速的组织方式。</p>
+<p>参考项目并非当前四轮 HJ-XJ7 小车：有的使用两轮、QTR-8RC、HAL、L298N。不能直接照搬它们的引脚、传感器采样方式或参数。本工程保留了原来的标准库和驱动接口，PID 为当前工程新编写的 C 模块。具体来源与文件版本记录见 PID-NOTES.md。</p>
+<h2 id='section-22'>18. 自测题</h2>
+<ol>
+<li>为什么七路全黑时不能仅因平均误差为零就当作正常居中？</li>
+<li>为什么把比较值 60 改为 40，不等于让电机反转？</li>
+<li>Ki=0.15、e=20、dt=10 ms，一次积分增量是多少？答：0.03 个 PWM 百分点。</li>
+<li>如果把 dt 从 10 ms 换成 20 ms，为什么相同持续一秒的误差应得到近似相同积分？</li>
+<li>为什么丢线后不能保留上一次急转弯的积分一直找线？</li>
+<li>为什么“源码里声明了 kp/ki/kd”不等于“控制中真的调用了 PID”？</li>
+<li>怎样证明左右传感器镜像后，输出也应左右互换？参看 TestTracking。</li>
+<li>主函数、Keil 左侧工程、磁盘文件夹、HEX 文件之间是什么关系？修改 C 文件后不重新编译下载，芯片会不会自动更新？</li>
+</ol>
+<footer>本页可离线阅读，也可通过浏览器“打印”保存为 PDF。修改代码参数后请重新编译、下载并核对实际效果。</footer></main></div></body></html>

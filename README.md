@@ -1,0 +1,124 @@
+# STM32 四轮灰度循迹小车与模块化控制库 | STM32F103 Four-Wheel Line-Following Car & Modular Control Kit
+
+[中文](#中文说明) | [English](#english-documentation)
+
+---
+
+## 中文说明
+
+### 项目简介
+
+本项目是一个基于 **STM32F103C8T6**（64 KB Flash / 20 KB SRAM）、标准外设库与 Keil MDK ARMCC 5 的四轮差速循迹小车工程，并附带一套可脱离硬件在 PC 端进行单元测试的模块化嵌入式 C 控制库（`Modules/`）。
+
+### 硬件配置与默认接线
+
+- **主控**：STM32F103C8T6（保留 SWD 调试接口，释放 JTAG 复用引脚 `PB3/PB4/PA15`）。
+- **驱动**：两块 TB6612FNG 驱动四路直流电机，10 kHz PWM（TIM1 / TIM2），双路 `STBY` 硬件关断（`PA6/PA7`）。
+- **循迹传感器**：HJ-XJ7 七路数字灰度传感器（默认深色/黑线输出高电平 `1`，可在 `Hardware/TrackConfig.h` 调整）。
+- **交互**：128×64 I2C OLED（每次主循环最多刷新 1 个变化字符，防止阻塞 10 ms 控制周期）+ K1/K2 双按键。
+
+| 功能 | 引脚 |
+| --- | --- |
+| A 左前：PWM / IN1 / IN2 | `PA2` / `PA4` / `PA5` |
+| B 右前：PWM / IN1 / IN2 | `PA8` / `PB3` / `PB4` |
+| C 左后：PWM / IN1 / IN2 | `PA3` / `PB8` / `PB9` |
+| D 右后：PWM / IN1 / IN2 | `PA11` / `PB12` / `PB13` |
+| 两块 TB6612 STBY | `PA6` / `PA7` |
+| OLED SCL / SDA | `PB6` / `PB7` |
+| K1（高有效）/ K2（低有效） | `PB5`（下拉）/ `PB10`（上拉） |
+| 七路灰度 0～6（物理右到左） | `PB11`, `PC15`, `PC14`, `PC13`, `PA12`, `PA15`, `PA10` |
+
+### 控制架构与核心特性
+
+- **10 ms 非阻塞控制循环**（`User/main.c`）：真实毫秒节拍调度，不补发陈旧帧；按键防抖、运行故障锁存（`System/Runtime.c`）与 128 帧运行轨迹记录（`System/Trace.c`）。
+- **完整 PID 控制器**（`System/PID.c`）：带超时重置（`max_interval_ms`）、微分一阶低通滤波、积分窗口与条件抗饱和（饱和时停止同向积分，允许反向退饱和）。
+- **复杂路况规则**：三次快速采样 + 三帧多数滤波；短断线保持转向并限时寻线，超时自动停车；支持鱼骨主干优先、十字直行或全黑终点停车模式（`TRACK_ALL_BLACK_IS_STOP`）。
+- **可扩展模块库**（`Modules/`）：包含 `Line7`、`Tracker`、`Drive`、`WheelPI`、`Odom`、`Gyro`、`Mpu6050`、`WitImu`、`Urm09`、`Vision`、`Servo`、`CmdTune`、`SafetyArbiter` 等独立 C 模块，附组合示例（`Examples/`）与详细手册（`docs/`）。
+
+### 目录结构
+
+```text
+.
+├── User/                    # 主入口 main.c 与中断处理
+├── Hardware/                # 电机、PWM、七路灰度、OLED、按键驱动与配置
+├── System/                  # PID、Delay、Runtime 监控与 Trace 记录
+├── Modules/                 # 可复用模块化控制与传感器协议库
+├── Examples/                # 模块调用与电赛组合模板
+├── Ports/                   # 外设引脚与硬件适配层
+├── tests/                   # PC 端 C 单元测试（自带原创桩头 tests/host/stm32f10x.h）、CSV 回放与 run.ps1
+├── docs/                    # 调试手册、原理教学、硬件选型与采购清单
+├── Project.uvprojx          # Keil MDK 工程文件（Target 1）
+├── build.ps1 / verify-hex.ps1 / release.ps1 / restore-external-deps.ps1
+├── .github/workflows/host-tests.yml
+├── EXTERNAL_DEPENDENCIES.md # 外部厂商依赖（ST SPL / CMSIS / 字模）本地恢复与编译说明
+├── TEST_RESULTS.md          # 真实编译与本机回归测试记录
+├── THIRD_PARTY_NOTICES.md   # 外部第三方组件许可核查说明
+├── CHANGELOG.md             # 版本变更日志
+└── LICENSE                  # MIT 许可证（本公开仓库全部文件均为原创 MIT 代码与文档）
+```
+
+### 编译与测试
+
+1. **PC 端本机 C 逻辑测试（开箱即跑，无需外部厂商库与硬件，需 Visual Studio 2022 MSVC）**：
+   ```powershell
+   .\tests\run.ps1
+   .\tests\run.ps1 -AllBlackStop
+   ```
+   详细测试覆盖与固件占用见 [`TEST_RESULTS.md`](TEST_RESULTS.md)，快速接线与上手步骤见 [`START-HERE.md`](START-HERE.md)。
+2. **Keil MDK 目标固件编译（需先按 [`EXTERNAL_DEPENDENCIES.md`](EXTERNAL_DEPENDENCIES.md) 在本地恢复外部依赖）**：
+   - 因 ST STM32F10x 标准外设库 V3.5.0（`STSW-STM32054`）、ARM CMSIS V1.30、ST 模板文件（`stm32f10x_conf.h`/`stm32f10x_it.*`）及未确认许可的 `OLED_Font.h` 字模均非 OSI 开源协议，本公开仓库不直接再分发上述文件（已列入 `.gitignore`）。
+   - 从 ST 官网下载 `STSW-STM32054` 并按 [`EXTERNAL_DEPENDENCIES.md`](EXTERNAL_DEPENDENCIES.md) 运行 `.\restore-external-deps.ps1` 恢复外部依赖后，即可用 Keil uVision 5 打开 `Project.uvprojx`（目标 `Target 1`）编译，或在 PowerShell 运行：
+     ```powershell
+     .\build.ps1
+     .\verify-hex.ps1
+     ```
+
+### 已知限制与未来计划
+
+- **已知限制**：
+  - 当前基础车体无编码器、摄像头与 IMU，速度数值为 PWM 占空比，非闭环真实车速。
+  - 已完成 ARMCC 5 固件编译与 PC 端全套逻辑/模块/CSV 回放测试，**尚未完成实车烧录与赛道实跑验证**。
+  - `Hardware/CountSensor.c` 与 `System/Timer.c` 为保留参考模板，未加入默认编译目标。
+- **未来计划**：
+  - 完成实车烧录、地面灰度阈值标定与实跑 PID 参数记录。
+  - 补充实车接线图与串口调参（`CmdTune`）实测演示日志。
+  - 增加 GCC (`arm-none-eabi-gcc`) / CMake 跨平台构建支持，降低对 Keil 的单一依赖。
+
+### 开源协议与外部依赖声明
+
+- 本公开仓库的全部源码、测试、脚本与文档均采用 [MIT License](LICENSE) 开源（Copyright © 2026 zj）。
+- 非 OSI 许可的厂商外设库（ST STM32F10x SPL V3.5.0 / ARM CMSIS V1.30 / ST 模板文件）及未确认授权的 8×16 OLED 点阵字模表已作为外部依赖剥离，不随仓库再分发；本地恢复与编译步骤详见 [`EXTERNAL_DEPENDENCIES.md`](EXTERNAL_DEPENDENCIES.md) 与 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
+
+---
+
+## English Documentation
+
+### Overview
+
+An **STM32F103C8T6** four-wheel differential-drive line-following car firmware (Keil MDK / ARMCC 5) paired with a portable, host-testable modular C library (`Modules/`) for robotics competitions and embedded control learning.
+
+### Hardware & Key Features
+
+- **MCU & Actuators**: STM32F103C8T6 (64 KB Flash / 20 KB SRAM), dual TB6612FNG motor drivers (10 kHz PWM + `PA6/PA7` STBY hardware cutoff), 7-channel HJ-XJ7 digital grayscale sensor array, 128×64 OLED (1-character-per-loop non-blocking refresh), 2 push buttons.
+- **Control Architecture**: Deterministic 10 ms foreground control step (`User/main.c`), full PID with derivative low-pass filter and conditional anti-windup (`System/PID.c`), 3-frame majority sensor filtering, fault latching (`System/Runtime.c`), and 128-frame trace buffer (`System/Trace.c`).
+- **Modular C Kit (`Modules/`)**: Independent, host-compiled modules for tracking, odometry, wheel PI, MPU6050/WitIMU, URM09 ultrasonic, binary vision framing, servo control, serial CLI tuning, and safety arbitration.
+
+### Build & Host Unit Tests
+
+- **Host C unit tests (out of the box, zero external vendor files, Visual Studio 2022 MSVC)**:
+  ```powershell
+  .\tests\run.ps1
+  .\tests\run.ps1 -AllBlackStop
+  ```
+- **Firmware build (Keil MDK ARMCC 5)**: Non-OSI vendor dependencies (`Library/`, `Start/`, ST template files `User/stm32f10x_conf.h` / `stm32f10x_it.*`, and `Hardware/OLED_Font.h`) are intentionally excluded from this public repository. Follow [`EXTERNAL_DEPENDENCIES.md`](EXTERNAL_DEPENDENCIES.md) to restore them locally via `.\restore-external-deps.ps1`, then open `Project.uvprojx` (`Target 1`) or run `.\build.ps1` and `.\verify-hex.ps1`.
+- See [`TEST_RESULTS.md`](TEST_RESULTS.md) for verified build footprint (16.39 kB ROM) and test coverage.
+
+### Known Limitations & Roadmap
+
+- **Limitations**: Open-loop PWM speed control on the base chassis (no encoders/IMU mounted yet); software builds and host regressions pass, while **on-hardware flashing and physical track runs are not yet verified**.
+- **Roadmap**: Physical road-test tuning logs, wiring diagrams, and `arm-none-eabi-gcc` + CMake build support.
+
+### License & External Dependencies
+
+- All files in this public repository are original work licensed under the [MIT License](LICENSE) (Copyright © 2026 zj).
+- Non-OSI vendor libraries (STMicroelectronics STM32F10x SPL V3.5.0, ARM CMSIS V1.30, ST template files) and unverified OLED font bitmaps are excluded as external dependencies; see [`EXTERNAL_DEPENDENCIES.md`](EXTERNAL_DEPENDENCIES.md) and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).

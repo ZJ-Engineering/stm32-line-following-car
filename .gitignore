@@ -1,0 +1,39 @@
+# Build outputs
+Build/
+Objects/
+Listings/
+release/
+
+# External vendor / unverified redistribution dependencies (restore locally for Keil firmware builds; see EXTERNAL_DEPENDENCIES.md)
+Library/
+Start/
+DebugConfig/
+User/stm32f10x_conf.h
+User/stm32f10x_it.c
+User/stm32f10x_it.h
+Hardware/OLED_Font.h
+
+# Keil uVision user-specific IDE state
+*.uvguix.*
+*.uvgui.*
+*.uvoptx
+*.bak
+*.crf
+*.d
+*.dep
+*.lnp
+*.lst
+*.map
+*.o
+*.obj
+*.axf
+*.hex
+*.sct
+*.htm
+*.log
+*.exe
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/

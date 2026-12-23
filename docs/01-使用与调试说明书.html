@@ -1,0 +1,148 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>XC 四轮循迹小车：使用与调试说明书</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:#1b2838;font:16px/1.9 "Microsoft YaHei","Segoe UI",sans-serif}header{background:#16354d;color:#fff;padding:22px 5vw}header b{font-size:22px}header p{margin:4px 0;opacity:.85;font-size:14px}.layout{display:grid;grid-template-columns:255px minmax(0,960px);gap:30px;max-width:1320px;margin:30px auto;padding:0 22px}nav{position:sticky;top:20px;align-self:start;max-height:90vh;overflow:auto;background:#fff;border:1px solid #dbe4ed;padding:18px;border-radius:10px;font-size:13px}nav a{display:block;padding:6px 0;text-decoration:none;color:#245471}main{min-width:0;background:white;border:1px solid #dbe4ed;border-radius:12px;padding:30px 40px}h1{font-size:28px;line-height:1.45}h2{font-size:22px;border-bottom:2px solid #dceaf2;padding-bottom:8px;margin-top:42px;scroll-margin-top:20px}h3{font-size:18px;margin-top:28px}a{color:#08658f;overflow-wrap:anywhere}p{margin:12px 0}code{font-family:Consolas,monospace;background:#edf3f8;padding:2px 5px;border-radius:4px;overflow-wrap:anywhere}pre{background:#142b3d;color:#e6eff7;border-radius:8px;padding:18px;overflow:auto;font:13px/1.7 Consolas,monospace;white-space:pre-wrap}pre code{background:none;padding:0;overflow-wrap:normal}.table{overflow-x:auto;margin:20px 0}table{width:100%;border-collapse:collapse;font-size:14px}th,td{border:1px solid #d5e0ea;padding:10px 12px;text-align:left;vertical-align:top}th{background:#eaf2f8;color:#16354d}tr:nth-child(even){background:#f8fafc}li{margin:7px 0}footer{font-size:13px;color:#637487;border-top:1px solid #ddd;margin-top:40px;padding-top:15px}@media(max-width:850px){.layout{display:block;padding:0 12px}nav{position:static;max-height:240px;margin-bottom:20px}main{padding:20px}h1{font-size:24px}}@media print{body{background:white;font-size:11pt}.layout{display:block;margin:0;padding:0;max-width:none}header,nav{display:none}main{border:0;padding:0}h2{break-after:avoid}table,pre{font-size:9pt}tr{break-inside:avoid}@page{size:A4;margin:16mm}}
+</style></head><body><header><b>XC · 四轮循迹小车</b><p>完整 PID 与路况策略版 · 离线说明书 · 代码测试不能代替实车验证</p></header><div class="layout"><nav><a href='#section-1'>XC 四轮循迹小车：使用与调试说明书</a>
+<a href='#section-2'>1. 这套程序能做什么</a>
+<a href='#section-3'>2. 应该打开、烧录哪个文件</a>
+<a href='#section-4'>3. 接线总表</a>
+<a href='#section-6'>4. 第一次烧录和启动</a>
+<a href='#section-7'>5. 按键功能完整表</a>
+<a href='#section-8'>6. OLED 怎么看</a>
+<a href='#section-9'>7. 路况处理与边界</a>
+<a href='#section-10'>8. 调试顺序：一次只解决一种问题</a>
+<a href='#section-15'>9. 参数在哪里改</a>
+<a href='#section-16'>10. 常见故障排查</a>
+<a href='#section-17'>11. 编译、验证和回退</a>
+</nav><main><h1 id='section-1'>XC 四轮循迹小车：使用与调试说明书</h1>
+<p>适用版本：本次完整 PID、鱼骨与交叉直行版本。工程目录为 <code><project-root></code>，入口 <code>Project.uvprojx</code>，Keil 目标为 <code>Target 1</code>。</p>
+<h2 id='section-2'>1. 这套程序能做什么</h2>
+<p>程序适配四个无编码器直流电机、两块 TB6612、HJ-XJ7 七路数字灰度、两个按键和 128&#215;64 OLED。通过黑线相对车头的位置调整左右轮差速。</p>
+<p>当前按你确认的赛道规则：鱼骨线和交叉口沿主干直行，全黑也可能是交叉口，因此默认不会一见全黑就停车。普通曲线使用完整 PID，急弯使用单独的大差速策略。</p>
+<p>这是控制程序和初始参数，不是实车成绩保证。主线有明显黑白对比、传感器安装和接线正确、电机方向一致，是跑通的前提。无编码器时 PWM 百分比不等于实际车速，也不能自动测距或保证四轮同速。</p>
+<h2 id='section-3'>2. 应该打开、烧录哪个文件</h2>
+<div class="table"><table><thead><tr><th>用途</th><th>文件</th></tr></thead><tbody>
+<tr><td>Keil 主工程</td><td><code>Project.uvprojx</code></td></tr>
+<tr><td>明确打开当前文件夹工程</td><td><code>open-project.cmd</code></td></tr>
+<tr><td>推荐使用的本次交付烧录文件</td><td><code>release/car.hex</code></td></tr>
+<tr><td>Keil 实际构建输出</td><td><code>Objects/Project.hex</code>、<code>Objects/Project.axf</code></td></tr>
+<tr><td>PowerShell 构建输出</td><td><code>Build/Project.hex</code>、<code>Build/Project.axf</code></td></tr>
+<tr><td>完整可迁移源码包</td><td><code>release/xc-source.zip</code></td></tr>
+<tr><td>本次编译与测试记录</td><td><code>VALIDATION.txt</code></td></tr>
+</tbody></table></div>
+<p>不要把 <code>Project.uvoptx</code> 或 <code>Project.uvguix.<user></code> 当成工程入口。移动或备份时复制整个 xc 文件夹，不能只复制 uvprojx。<code>Build/package</code> 是打包缓存，不是另一个开发目录。</p>
+<p>工程沿用 STM32F103C8、64 KB Flash、20 KB SRAM 配置。实际芯片型号请以芯片丝印为准。源码按 8 MHz 外部晶振、72 MHz 系统时钟的原模板工作；更换不同晶振的板子需要核对时钟配置。</p>
+<h2 id='section-4'>3. 接线总表</h2>
+<p>本次沿用原小车接线，不要求重新排线。左右均以小车朝前时为准。</p>
+<div class="table"><table><thead><tr><th>功能</th><th>STM32 引脚</th></tr></thead><tbody>
+<tr><td>A 左前 PWM / IN1 / IN2</td><td>PA2 / PA4 / PA5</td></tr>
+<tr><td>B 右前 PWM / IN1 / IN2</td><td>PA8 / PB3 / PB4</td></tr>
+<tr><td>C 左后 PWM / IN1 / IN2</td><td>PA3 / PB8 / PB9</td></tr>
+<tr><td>D 右后 PWM / IN1 / IN2</td><td>PA11 / PB12 / PB13</td></tr>
+<tr><td>两块 TB6612 的 STBY</td><td>PA6、PA7</td></tr>
+<tr><td>OLED SCL / SDA</td><td>PB6 / PB7</td></tr>
+<tr><td>K1</td><td>PB5，按下接 3.3 V，高电平有效</td></tr>
+<tr><td>K2</td><td>PB10，按下接 GND，低电平有效</td></tr>
+<tr><td>SWDIO / SWCLK</td><td>PA13 / PA14</td></tr>
+</tbody></table></div>
+<p>TB6612 的 VCC 使用 3.3 V 逻辑电源；VM 接符合电机额定电压的电机电源，GND 与 STM32 共地。仅给 STM32 和 OLED 供电不能代替电机电源。OLED 电源按实际模块标注连接。</p>
+<h3 id='section-5'>七路灰度，从车右到车左</h3>
+<div class="table"><table><thead><tr><th>位置</th><th>代码下标</th><th>引脚</th></tr></thead><tbody>
+<tr><td>最右</td><td>0</td><td>PB11</td></tr>
+<tr><td>右侧第二个</td><td>1</td><td>PC15</td></tr>
+<tr><td>中心右侧</td><td>2</td><td>PC14</td></tr>
+<tr><td>正中</td><td>3</td><td>PC13</td></tr>
+<tr><td>中心左侧</td><td>4</td><td>PA12</td></tr>
+<tr><td>左侧第二个</td><td>5</td><td>PA15</td></tr>
+<tr><td>最左</td><td>6</td><td>PA10</td></tr>
+</tbody></table></div>
+<p>用户提供的 HJ-XJ7 资料说明浅色输出 0、深色输出 1。本程序默认黑线为 1。该模块是数字输出，不用 ADC，也不能由软件调节板上比较器阈值。</p>
+<p>模块支持 3.3～5 V 供电不代表所有 STM32 引脚都能接 5 V 信号。PC13/14/15 不是 5 V 容忍引脚；直接连接时应确保输出符合 3.3 V 逻辑。可采用模块支持的 3.3 V 供电方式；5 V 供电时需确认实际输出电平或使用电平转换。依据：<a href="https://www.st.com/resource/en/datasheet/stm32f103c8.pdf">STM32F103 数据手册</a>。</p>
+<h2 id='section-6'>4. 第一次烧录和启动</h2>
+<ol>
+<li>打开当前 xc 的 <code>Project.uvprojx</code>，左侧应有 Start、Library、System、Hardware、User 分组；System 中能看到 PID.c 和 PID.h。</li>
+<li>连接 ST-Link 的 SWDIO、SWCLK、GND，并使主控正常供电。BOOT0 设置为 0。</li>
+<li>在 Keil 选择 Rebuild。确认没有错误后点击 Download，下载完成后复位。</li>
+<li>若使用其他下载软件，选择 <code>release/car.hex</code>。HEX 自带地址，从 0x08000000 开始，不需要另加偏移。</li>
+<li>首次先架空车轮。上电默认停车，OLED 第一行应为 <code>L/R MANUAL</code>。</li>
+<li>短按 K1 数次逐步增加手动 PWM，检查四个轮子都向车前方转。完成后同时按两键停车。</li>
+<li>将车放在白底黑线中央，核对 <code>S:</code> 读数，然后长按 K2 约 0.8 秒启动循迹。</li>
+</ol>
+<p>默认循迹基础 PWM 为 60%。启动后 K2 短按每次降低 5%，K1 每次增加 5%。若要在第一次启动前改变基础值，可修改 <code>Hardware/TrackConfig.h</code> 的 <code>TRACK_DEFAULT_SPEED</code> 并重新编译。当前值是沿用原工程的初始值，未实车整定。</p>
+<h2 id='section-7'>5. 按键功能完整表</h2>
+<div class="table"><table><thead><tr><th>按法</th><th>当前状态</th><th>功能</th></tr></thead><tbody>
+<tr><td>K1 短按后释放</td><td>手动</td><td>PWM 增加 10%，到 100% 后保持</td></tr>
+<tr><td>K2 短按后释放</td><td>手动</td><td>PWM 减少 10%，到 0% 后保持，不会跳到满速</td></tr>
+<tr><td>K1 短按后释放</td><td>循迹</td><td>基础 PWM 增加 5%，上限 100%</td></tr>
+<tr><td>K2 短按后释放</td><td>循迹</td><td>基础 PWM 减少 5%，下限 30%</td></tr>
+<tr><td>K1 长按约 0.8 秒</td><td>任意</td><td>停车并切换控制模式</td></tr>
+<tr><td>K2 长按约 0.8 秒</td><td>L/R 模式</td><td>启动或停止循迹</td></tr>
+<tr><td>K2 长按约 0.8 秒</td><td>其他模式</td><td>停车并进入或退出传感器监视</td></tr>
+<tr><td>K1、K2 同时按住</td><td>任意</td><td>防抖约 20 ms 后停车，松开不再触发单键动作</td></tr>
+<tr><td>K1/K2 短按</td><td>传感器监视</td><td>不驱动电机、不改变速度</td></tr>
+</tbody></table></div>
+<p>长按事件触发一次，释放时不会再额外触发短按。没有“双键长按自动校准”或隐藏电机测试入口。双键专用于停车。</p>
+<p>模式循环顺序：L/R → F/B → Diag → AllSync → L/R。只有 L/R 可启动循迹。其他模式保留了分组控制接口，当前按键仍用同一个手动速度同时调整各组，不是独立的四轮调速菜单。停车再启动保留本次已调的循迹基础 PWM，重新上电恢复默认值。</p>
+<h2 id='section-8'>6. OLED 怎么看</h2>
+<div class="table"><table><thead><tr><th>行</th><th>内容</th><th>含义</th></tr></thead><tbody>
+<tr><td>1</td><td>L/R MANUAL、L/R TRACK 等</td><td>当前模式与运行状态</td></tr>
+<tr><td>2</td><td>V、L、R</td><td>基础/手动 PWM 与实际左右指令；不是实测转速</td></tr>
+<tr><td>3</td><td>STRAIGHT、LEFT TURN、CROSS 等</td><td>传感器判断的线路状态或停车原因</td></tr>
+<tr><td>4</td><td>S:xxxxxxx E:+xxx</td><td>物理从左到右的黑线读数及位置偏差</td></tr>
+</tbody></table></div>
+<p>中间一个探头在线上时应接近 <code>S:0001000</code>，E 接近 0。E 为正表示主线在车左侧，需要左转；E 为负则需要右转。</p>
+<p><code>LOST: STOPPED</code> 表示丢线已超过 800 ms；<code>WIDE: STOPPED</code> 表示连续宽黑超过 1200 ms。停车后先恢复正确位置，再长按 K2 启动，不会看见黑线就自动重启。<code>STOP LINE: HOLD</code> 只会在启用全黑终点模式后出现。</p>
+<h2 id='section-9'>7. 路况处理与边界</h2>
+<div class="table"><table><thead><tr><th>路况</th><th>当前策略</th><th>需要核对的边界</th></tr></thead><tbody>
+<tr><td>直线、普通曲线、S 弯</td><td>加权偏差与 PID 差速</td><td>初始参数未实跑，速度太快仍会摆动或冲出</td></tr>
+<tr><td>急弯、直角弯</td><td>外侧驱动、内侧允许归零</td><td>不反转内轮；重车摩擦和传感器前伸距离会影响转弯能力</td></tr>
+<tr><td>鱼骨分离侧枝</td><td>优先靠近中心的连续黑色区域</td><td>没有可识别主干、左右完全对称分岔时仍有歧义</td></tr>
+<tr><td>鱼骨连接侧枝</td><td>从中心进入的短侧枝先确认 40 ms，暂时保持直行</td><td>侧枝持续太久可能被当作真实弯道；窗口也可能延迟真弯反应</td></tr>
+<tr><td>十字、全黑交叉口</td><td>默认降到基础 PWM 的 75% 直行，重置 PID 历史</td><td>连续宽黑超过 1200 ms 作为异常停止，不无限向前冲</td></tr>
+<tr><td>短断线</td><td>前 80 ms 按断线前左右比例降速通过</td><td>可跨越距离取决于实际速度，不保证任意长间隙</td></tr>
+<tr><td>持续丢线</td><td>之后按最后偏向寻找，总计 800 ms 后停止</td><td>没有历史线路方向时不会盲目起步找线</td></tr>
+</tbody></table></div>
+<p>当前没有自动识别终点、按预定路线在交叉口转向、障碍物检测或编码器速度闭环。路况逻辑已做输入序列测试，不等于已经验证你的实物赛道全部能通过。</p>
+<h2 id='section-10'>8. 调试顺序：一次只解决一种问题</h2>
+<h3 id='section-11'>第一步：只看传感器</h3>
+<p>先不启动电机，把黑线从物理左移到右，看 S 和 E 是否对应。白底全零、黑底全一；中间探头应位于车身中心。调整模块电位器，使相同底色下各探头阈值尽量一致。检查安装高度和照明，先按模块资料的推荐范围试装，再用实际赛道校准。</p>
+<h3 id='section-12'>第二步：只检查电机</h3>
+<p>架空后逐步加手动 PWM。某轮方向相反时，修改 <code>Hardware/motor.h</code> 对应 <code>CORRECT_MOTOR_A/B/C/D_DIR</code> 为 1，再编译下载。不通过反转 PWM 占空比改变方向。确认左右分组对应实际车轮。</p>
+<h3 id='section-13'>第三步：低速直线和缓弯</h3>
+<p>先确保能稳定起步和直行，再逐渐提高速度。若摇摆，先降基础速度，再降低 Kp 或小幅调整 Kd；若持续偏向一侧，先排查轮胎、接线和机构，再小幅调整 Ki。不要用很大 Ki 掩盖装配问题。</p>
+<h3 id='section-14'>第四步：逐项增加复杂路况</h3>
+<p>依次测试缓弯、S 弯、直角、短断线、鱼骨、交叉口。每次只改一个参数并记录原值、改值和实际现象。侧枝误转可尝试增加确认时间；真弯反应太迟则减小确认时间。断线桥接时间和允许宽黑时间应与实际速度配合。</p>
+<h2 id='section-15'>9. 参数在哪里改</h2>
+<div class="table"><table><thead><tr><th>文件与参数</th><th>默认值</th><th>用途</th></tr></thead><tbody>
+<tr><td>User/main.c：TRACK_DEFAULT_SPEED</td><td>60</td><td>上电初始循迹 PWM</td></tr>
+<tr><td>Hardware/GraySensor.h：TRACK_PID_KP</td><td>0.70</td><td>P 比例增益</td></tr>
+<tr><td>TRACK_PID_KI</td><td>0.15</td><td>I 积分增益，按秒计算</td></tr>
+<tr><td>TRACK_PID_KD</td><td>0.002</td><td>D 微分增益，按秒计算</td></tr>
+<tr><td>TRACK_PID_I_LIMIT</td><td>15</td><td>积分项最大 PWM 修正</td></tr>
+<tr><td>TRACK_PID_I_WINDOW</td><td>50</td><td>积分分离误差窗口</td></tr>
+<tr><td>TRACK_PID_D_FILTER_MS</td><td>20 ms</td><td>D 项滤波</td></tr>
+<tr><td>TRACK_BRANCH_CONFIRM_MS</td><td>40 ms</td><td>连接侧枝确认</td></tr>
+<tr><td>TRACK_GAP_BRIDGE_MS</td><td>80 ms</td><td>短断线桥接</td></tr>
+<tr><td>TRACK_LOST_TIMEOUT_MS</td><td>800 ms</td><td>持续丢线停车</td></tr>
+<tr><td>TRACK_WIDE_TIMEOUT_MS</td><td>1200 ms</td><td>连续宽黑异常停车</td></tr>
+<tr><td>TRACK_ALL_BLACK_IS_STOP</td><td>0</td><td>0=全黑通过；1=全黑按终点停车</td></tr>
+</tbody></table></div>
+<p>改源码参数后必须重新编译下载。不要把旧版本按每个循环计算的 Kd 数值 0.20 直接填入本版按秒计算的 Kd。更多公式和单位见第二份教学说明书。</p>
+<h2 id='section-16'>10. 常见故障排查</h2>
+<div class="table"><table><thead><tr><th>现象</th><th>优先检查</th></tr></thead><tbody>
+<tr><td>左侧没有工程分组</td><td>是否从当前 xc 打开 Project.uvprojx，而不是旧标签或状态文件</td></tr>
+<tr><td>主函数仍是五十多行 LED 示例</td><td>打开了同名旧模板；从当前工程 User 分组重新打开 main.c</td></tr>
+<tr><td>找不到源文件或库</td><td>是否只复制了 uvprojx；应保留整个文件夹结构</td></tr>
+<tr><td>编译找不到 PID.h 或链接不到 PID_Compute</td><td>使用当前工程；System 分组必须包含 PID.c/PID.h</td></tr>
+<tr><td>ST-Link 下载失败</td><td>供电、共地、SWD 接线、BOOT0、调试器设置；模板保留的旧探针序列号可能需在 Settings 重新选择</td></tr>
+<tr><td>OLED 亮但车不走</td><td>默认停车、是否长按 K2、是否 L/R 模式、VM 电机电源、STBY 与驱动接线</td></tr>
+<tr><td>四轮一边快一边慢</td><td>先确认方向和电机个体差异；无编码器没有实际轮速反馈</td></tr>
+<tr><td>线在左边车却右转</td><td>传感器物理顺序或左右电机分组接反</td></tr>
+<tr><td>S 总为 0000000 或 1111111</td><td>阈值、安装高度、电平、供电及模块接线；先静态测试</td></tr>
+<tr><td>进入鱼骨就突然拐弯</td><td>侧枝持续时间、中心主干是否被识别、基础速度与确认窗口</td></tr>
+<tr><td>宽黑区停车</td><td>看是否 WIDE 超时；不要误当作终点检测或随意取消所有超时保护</td></tr>
+</tbody></table></div>
+<h2 id='section-17'>11. 编译、验证和回退</h2>
+<p>在当前工程目录运行 <code>./build.ps1</code> 完整 ARM 编译，运行 <code>./tests/run.ps1</code> 执行真实源码的主机测试。<code>./tests/run.ps1 -AllBlackStop</code> 额外测试另一种全黑终点策略，不会改变实际默认固件配置。</p>
+<p>本次修改前的代码与旧固件会打包保存在 <code>backups</code>。若新参数表现不如旧版，可从该备份回退整套文件，而不是只回退一个头文件。交付固件和文档以同次生成的 release 为准。</p>
+<p>代码测试通过只能证明所覆盖输入下的程序行为，不能代替供电、电机、安装和赛道的实测。本次未执行硬件烧录或实车行驶。</p>
+<footer>本页可离线阅读，也可通过浏览器“打印”保存为 PDF。修改代码参数后请重新编译、下载并核对实际效果。</footer></main></div></body></html>

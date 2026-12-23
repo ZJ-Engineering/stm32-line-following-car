@@ -1,0 +1,234 @@
+[
+ [
+  "PID",
+  "通用 PID 控制器",
+  "System",
+  "按秒积分、输出限幅、抗积分饱和、微分低通滤波。每路独立保存状态，适合循迹或任意单环闭环控制。",
+  "PID_Controller pid;\nconst PID_Config cfg = {\n    /* kp */ 0.70f, /* ki */ 0.15f, /* kd */ 0.002f,\n    /* integral_limit */ 15.0f, /* integration_window */ 50.0f,\n    /* derivative_filter_ms */ 20UL, /* nominal_period_ms */ 10UL,\n    /* max_interval_ms */ 50UL\n};\nPID_Init(&pid, &cfg); /* 仅初始化一次 */\nfloat u = PID_Compute(&pid, error, dt_ms, 60.0f);",
+  "循迹路口"
+ ],
+ [
+  "Line7",
+  "七路灰度滤波、偏差与路口识别",
+  "Modules",
+  "bit6 最左、bit0 最右，1=黑线。正误差向左转。支持鱼骨中心主干优先、Line7_JunctionType 直接区分左岔口/右岔口/十字T口。",
+  "Line7 row;\nLine7_Init(&row);\n/* 每 10 ms 控制周期 */\nLine7_Push(&row, bits);\nint8_t err = Line7_Error(row.pattern);\nLine7Junction jt = Line7_JunctionType(row.pattern);",
+  "循迹路口"
+ ],
+ [
+  "Tracker",
+  "完整循迹、鱼骨与断线",
+  "Modules",
+  "自带 Line7、TrackConfig 和 PID。支持鱼骨直行、短断线桥接、丢线找线与超时锁停。参数全部在 TrackConfig.h 中文标注，支持急弯内轮保留比例平滑调参。",
+  "Line7 row; Tracker car; int8_t l, r;\nLine7_Init(&row);\nTracker_Init(&car, now);\n/* 每 10 ms 控制周期 */\nLine7_Push(&row, bits);\nTracker_Update(&car, &row, now, 50U, &l, &r);\n/* l 和 r 送给左右电机；car.stopped==1 时查看 car.stop_reason */",
+  "循迹路口"
+ ],
+ [
+  "Marker",
+  "横线、路口与计圈",
+  "Modules",
+  "开机必须先离开起点线才武装，防起步误计。可直接配合 Line7_JunctionType 判路口计次，同一路口只计数一次。",
+  "Marker mark;\n/* 参数：命中确认 10 ms，离开确认 40 ms，最小间隔 300 ms */\nMarker_Init(&mark, 10UL, 40UL, 300UL);\nif(Marker_Update(&mark, now, Line7_JunctionType(bits) != LINE7_JUNCTION_NONE, bits == 0x08U)) {\n    /* mark.count 刚加 1 */\n}",
+  "循迹路口"
+ ],
+ [
+  "Turn",
+  "四轮差速转向与 180° 掉头",
+  "Modules",
+  "专为四轮滑移差速优化！支持内侧轮反转原地旋转、90° 左/右转、180° 跨线掉头，以及结合陀螺仪最小角度防误捕线。",
+  "Turn turn; int8_t l, r;\nconst TurnConfig cfg = TURN_CONFIG_90_SKID; /* 掉头换 TURN_CONFIG_180_UTURN */\nTurn_Start(&turn, &cfg, +1, now); /* +1 左转，-1 右转；掉头用 Turn_StartUturn */\n/* 每 10 ms：有陀螺仪推荐用 Turn_UpdateWithGyro(..., turned_deg, 60.0f, &l, &r) */\nTurnState st = Turn_Update(&turn, now, !(bits & 8U), bits == 8U, &l, &r);",
+  "循迹路口"
+ ],
+ [
+  "Drive",
+  "差速混合与加减速斜坡",
+  "Modules",
+  "正转向向左。signed_drive=1 允许左右正反转原地旋转；Drive_Ramp 零目标立即刹车、换向先过零保护电机。",
+  "Drive last = {0, 0};\nDrive cmd = Drive_Mix(/* base */ 55, /* steer */ steer, /* limit */ 85U, /* signed */ 0U);\nlast = Drive_Ramp(last, cmd, /* rise */ 6U, /* fall */ 10U);",
+  "循迹路口"
+ ],
+ [
+  "Odom",
+  "编码器正反转测速与里程",
+  "Modules",
+  "支持 AB 双相有符号正反转计程（推荐）、单相+方向融合、纯单相兼容三种模式。实车推 1 米测出 ppm 替换默认值即可。",
+  "Odom enc;\n/* 1500 必须替换成实车推 1 米的脉冲数 ppm */\nOdom_InitSigned(&enc, now, raw_cnt, 1500UL, 30UL, 120UL, 2500UL);\nif(Odom_UpdateSigned(&enc, now, raw_cnt) == ODOM_FRESH) {\n    /* enc.mm 总路程，enc.signed_mm 净位移，enc.signed_mm_s 有符号速度 */\n}",
+  "编码器定速"
+ ],
+ [
+  "WheelPI",
+  "双向轮速闭环与堵转保护",
+  "Modules",
+  "单位 mm/s。支持起步首帧前馈（不等第一个测速窗口）、正反转双向闭环、可清除故障。默认参数宏 WHEEL_CONFIG_DEFAULT 开箱起调。",
+  "WheelPI w;\nconst WheelConfig cfg = WHEEL_CONFIG_DEFAULT;\nWheelPI_Init(&w, &cfg);\n/* 起步首帧可用 WheelPI_Feedforward(&w, target) 立即起转 */\nint8_t pwm = WheelPI_UpdateSigned(&w, target_mm_s, enc.signed_mm_s, dt_ms, 1U);",
+  "编码器定速"
+ ],
+ [
+  "Travel",
+  "多段定距减速与停车",
+  "Modules",
+  "使用 Travel_StartFrom 自动锁存本段起点里程，连续跑第 2 段、第 3 段不会误判完成。末尾线性缓停并监控轮差与停滞。",
+  "Travel trip;\nTravelConfig cfg = TRAVEL_CONFIG_DEFAULT;\ncfg.target_mm = 1000UL; /* 本段走 1 米 */\nTravel_StartFrom(&trip, &cfg, now, enc_l.mm, enc_r.mm);\nuint16_t spd = Travel_Update(&trip, now, enc_l.mm, enc_r.mm, valid);",
+  "编码器定速"
+ ],
+ [
+  "SpeedTrack",
+  "闭环定速循迹与定时间配速",
+  "Modules",
+  "打通灰度偏差与编码器轮速环！把 Line7_Error 转为左右轮目标 mm/s 喂给 WheelPI，内置准点配速公式 SpeedTrack_PaceSpeed。",
+  "SpeedTrack st; int32_t l_mm_s, r_mm_s;\nconst SpeedTrackConfig cfg = SPEED_TRACK_CONFIG_DEFAULT;\nSpeedTrack_Init(&st, &cfg);\nuint16_t v = SpeedTrack_PaceSpeed(remain_mm, remain_ms, 250U, 800U);\nSpeedTrack_Compute(&st, line_err, v, 10UL, &l_mm_s, &r_mm_s);",
+  "编码器定速"
+ ],
+ [
+  "Mpu6050",
+  "MPU6050 陀螺仪寄存器驱动",
+  "Modules",
+  "不依赖芯片，通过 RegIO 对接 I2C（F103 可直接用 SoftBus）。±1000 °/s 量程，DLPF=3，上电稳定后配合 Gyro 调零。",
+  "float dps;\nuint8_t ok = Mpu6050_Init(&SoftBus, MPU6050_ADDR_AD0_LOW);\nif(ok && Mpu6050_ReadZ(&SoftBus, MPU6050_ADDR_AD0_LOW, &dps)) {\n    /* 把 dps 喂给 Gyro_Update */\n}",
+  "陀螺仪航向"
+ ],
+ [
+  "Gyro",
+  "陀螺仪调零与连续航向积分",
+  "Modules",
+  "开机静置自动测零偏。同时提供折返角 yaw_deg[-180,180) 和连续不折返角 total_yaw_deg（掉头/多圈必备），并输出去零偏角速度 last_dps。",
+  "Gyro gyro;\nGyro_Init(&gyro, /* 校准帧数 */ 100U, /* 静止阈值 */ 3.0f, /* 最大间隔 */ 50UL);\nif(Gyro_Update(&gyro, now, dps, valid) == GYRO_READY) {\n    /* gyro.total_yaw_deg 连续角，gyro.last_dps 实时角速度 */\n}",
+  "陀螺仪航向"
+ ],
+ [
+  "WitImu",
+  "维特串口陀螺仪解帧（JY61P/WT61）",
+  "Modules",
+  "适配维特 JY61 / JY61P / WT61 / HWT101 串口陀螺仪标准 11 字节协议。自动跨 ±180° 展开为连续角 total_yaw_deg，输出 gz_dps、pitch_deg，无缝对接 Heading 和 GyroCruise。",
+  "WitImu imu;\nWitImu_Init(&imu);\n/* 收到串口字节时：WitImu_Push(&imu, rx_tick, byte); */\nif(WitImu_Fresh(&imu, now, 150UL)) {\n    /* imu.total_yaw_deg 连续航向，imu.gz_dps 角速度，发车前 WitImu_ResetYaw(&imu) */\n}",
+  "陀螺仪航向"
+ ],
+ [
+  "Heading",
+  "PD 阻尼定角与相对转弯",
+  "Modules",
+  "带角速度 D 阻尼防四轮车过冲震荡！支持 Heading_StartRelative 配合 total_yaw_deg 直接转 +90°/-90°/+180°，彻底无 ±180° 边界抽搐。",
+  "Heading hd;\nconst HeadingConfig cfg = HEADING_CONFIG_DEFAULT;\nHeading_StartRelative(&hd, &cfg, gyro.total_yaw_deg, /* 相对角 */ 180.0f, now);\nint8_t steer = Heading_UpdatePD(&hd, now, gyro.total_yaw_deg, gyro.last_dps, 1U);\nDrive cmd = Drive_Mix(0, steer, 65U, 1U);",
+  "陀螺仪航向"
+ ],
+ [
+  "GyroCruise",
+  "无轨直行与踩线切循迹",
+  "Modules",
+  "无黑线空白区靠陀螺仪 PD 锁死航向走直线；屏蔽期后连续踩到黑线即返回 CRUISE_HIT_LINE，通知上层无缝切回循迹。可选叠加里程上限。",
+  "GyroCruise gc; Drive cmd;\nconst GyroCruiseConfig cfg = GYRO_CRUISE_CONFIG_DEFAULT;\nGyroCruise_Start(&gc, &cfg, gyro.total_yaw_deg, 0UL, now);\nGyroCruiseState st = GyroCruise_Update(&gc, now, gyro.total_yaw_deg,\n    gyro.last_dps, gyro.state == GYRO_READY, bits != 0U, 0UL, &cmd);",
+  "陀螺仪航向"
+ ],
+ [
+  "Urm09",
+  "URM09 超声波 I2C 驱动",
+  "Modules",
+  "DFRobot SEN0304 I2C 版，默认 0x11，可与 MPU6050 共线。Urm09_ReadStatus 明确区分有效距离、前方空旷超量程与总线故障。",
+  "uint16_t mm;\nUrm09Status st = Urm09_ReadStatus(&SoftBus, URM09_DEFAULT_ADDR, &mm);\nif(st == URM09_OUT_OF_RANGE) RangeGate_SampleOpenAir(&rg, now);\nelse RangeGate_Sample(&rg, now, mm, st == URM09_OK);",
+  "避障视觉通信"
+ ],
+ [
+  "RangeGate",
+  "超声波避障限速与跟车（中值/连续双规则）",
+  "Modules",
+  "支持 3 点中值滤波（median3=1，滤单帧尖刺，最多多延迟 1 个采样周期）或严格连续 N 帧近距（stop_confirm=2）；提供 RangeGate_Apply 保护一切前向分量动作（含单侧前转与前向差速），允许纯原地旋转与倒车脱困。",
+  "RangeGate rg;\nconst RangeConfig cfg = RANGE_CONFIG_AVOID_DEFAULT; /* median3=1, stop_confirm=1 */\nRangeGate_Init(&rg, &cfg);\n/* 收到新测距数据时：空旷调 RangeGate_SampleOpenAir(&rg, now) */\nRangeGate_Sample(&rg, now, mm, valid);\nRangeGate_Apply(&rg, now, &left_pwm, &right_pwm); /* 统一前向避障仲裁 */",
+  "避障视觉通信"
+ ],
+ [
+  "Vision",
+  "视觉识别串口解帧与打包",
+  "Modules",
+  "8 字节帧：A5 5A 序号 ID 偏差低 偏差高 质量 异或。默认允许固定序号 seq=0 不丢帧，考场写简易 OpenMV 脚本直接能通。",
+  "Vision vis;\nVision_Init(&vis);\nVision_Push(&vis, rx_tick, byte);\nif(Vision_Fresh(&vis, now, /* 超时ms */ 150UL, /* 最低质量 */ 70U)) {\n    /* vis.id 目标编号，vis.offset 水平偏差 */\n}",
+  "避障视觉通信"
+ ],
+ [
+  "SerialLink",
+  "通用双向命令串口协议",
+  "Modules",
+  "极简 6 字节帧（AA 55 命令 参数低 参数高 异或），用于给 OpenMV 发切换指令或双车蓝牙/2.4G 串口协同通信。",
+  "SerialLink link; uint8_t tx[SERIALLINK_FRAME_LEN];\nSerialLink_Init(&link);\nSerialLink_Pack(/* cmd */ 0x01U, /* arg */ 3, tx); /* SerialIO_SendBytes(tx, 6) */\nif(SerialLink_Push(&link, rx_tick, byte)) {\n    /* 收到 link.cmd 与 link.arg */\n}",
+  "避障视觉通信"
+ ],
+ [
+  "CmdTune",
+  "蓝牙/串口在线调参与远程急停",
+  "Modules",
+  "免重新烧录实时改 PID、速度、距离参数！手机蓝牙发 KP=0.85 / SPD=55 / STOP / GO 即可生效，超范围误输入自动拒绝保原值。",
+  "static float spd = 50.0f;\nstatic const TuneParam tbl[] = { {\"SPD\", &spd, 30.0f, 85.0f} };\nCmdTune tune;\nCmdTune_Init(&tune, tbl, 1U);\nCmdTuneEvent ev = CmdTune_Push(&tune, byte);\nif(ev == CMD_TUNE_STOP) { /* 立刻刹车 */ }",
+  "舵机菜单调参"
+ ],
+ [
+  "Servo",
+  "舵机角度映射与平滑限速",
+  "Modules",
+  "带软限位防顶死烧舵机、零点微调 trim_us 与最大角速度平滑防甩头，输出 500..2500 us 脉宽直接送给 ServoIO。",
+  "Servo sv;\nconst ServoConfig cfg = SERVO_CONFIG_180_DEFAULT;\nServo_Init(&sv, &cfg, 90.0f);\nServo_SetTarget(&sv, 135.0f);\nuint16_t us = Servo_Update(&sv, 10UL); /* ServoIO_SetPulseUs(0, us) */",
+  "舵机菜单调参"
+ ],
+ [
+  "SwitchIn",
+  "外部开关量防抖与边沿触发",
+  "Modules",
+  "适配光电对管（装/取物自动发车与掉头）、微动碰撞开关、金属接近开关。支持触发/释放分别设定防抖时间与保持计时。",
+  "SwitchIn sw;\nSwitchIn_Init(&sw, /* 触发ms */ 150UL, /* 释放ms */ 150UL, raw, now);\nSwitchEvent ev = SwitchIn_Update(&sw, now, raw);\nif(ev == SWITCH_EVT_ACTIVATED) { /* 刚稳定触发 */ }",
+  "舵机菜单调参"
+ ],
+ [
+  "Buttons",
+  "双键消抖与组合急停",
+  "Modules",
+  "输入先归一化为 1=按下。上电防误触，组合双键停车优先于单键释放。",
+  "Buttons btns;\nButtons_Init(&btns, /* debounce_ms */ 20UL, /* long_ms */ 800UL);\nKeyEvent evt = Buttons_Update(&btns, now, k1_down, k2_down);",
+  "舵机菜单调参"
+ ],
+ [
+  "TaskSelect",
+  "现场免烧录按键选关菜单",
+  "Modules",
+  "配合原有两键（K1/K2）：短按切任务号与调附加参数（如圈数），长按 K2 倒计时延时发车（留撤手时间），双键随时急停。",
+  "TaskSelect menu;\nconst TaskSelectConfig cfg = TASK_SELECT_CONFIG_DEFAULT;\nTaskSelect_Init(&menu, &cfg);\nTaskSelectState st = TaskSelect_Update(&menu, now, key_evt);\nif(menu.just_started) { /* 按 menu.task_id 与 menu.param 启动本轮 */ }",
+  "舵机菜单调参"
+ ],
+ [
+  "Steps",
+  "通用动作顺序表",
+  "Modules",
+  "把多段动作写成清晰表格（动作号、参数、超时上限、是否等待完成事件）。空指针即停车，单帧切换不串事件。",
+  "Steps seq;\nstatic const Step list[] = {\n    { /* action */ 1U, /* value */ 45, /* duration_ms */ 5000UL, /* wait_event */ 1U },\n    { /* action */ 2U, /* value */  0, /* duration_ms */  500UL, /* wait_event */ 0U }\n};\nSteps_Start(&seq, list, 2U, now);\nSteps_Update(&seq, now, done, emergency);\nconst Step *cur = Steps_Current(&seq);",
+  "舵机菜单调参"
+ ],
+ [
+  "Stopwatch",
+  "计时、暂停与分段",
+  "Modules",
+  "精准记录总耗时与单圈/分段耗时，支持暂停与续计，安全跨 uint32_t 毫秒回绕。",
+  "Stopwatch watch;\nStopwatch_Start(&watch, now);\nuint32_t total_ms = Stopwatch_Read(&watch, now);\nuint32_t lap_ms = Stopwatch_Lap(&watch, now);\nStopwatch_Pause(&watch, now);",
+  "舵机菜单调参"
+ ],
+ [
+  "Pulse",
+  "非阻塞声光提示",
+  "Modules",
+  "不占用 Delay_ms，控制循环照常运行。停车后也要持续调用 Update 才能自动熄灭。",
+  "Pulse beep;\n/* 响 80 ms、停 120 ms，重复 3 次 */\nPulse_Start(&beep, now, 80U, 120U, 3U);\nuint8_t on = Pulse_Update(&beep, now); /* 送给 SignalIO_Set(on, on) */",
+  "舵机菜单调参"
+ ],
+ [
+  "SafetyArbiter",
+  "任务必需外设门禁与统一安全仲裁",
+  "Modules",
+  "按任务声明必需外设掩码（基础循迹传 0 可无扩展直跑；避障/盲走传 GYRO|RANGE 缺一禁起步、运行中途掉线立即锁停）。人工确认故障只解锁不误冲。",
+  "SafetyArbiter sa;\nSafety_Init(&sa);\nif(Safety_RequestStart(&sa, SAFETY_DEV_GYRO | SAFETY_DEV_RANGE, &health)) {\n    /* 通过门禁进入运行 */\n}\nSafety_Arbitrate(&sa, &health, &range_gate, now, &left_pwm, &right_pwm);",
+  "舵机菜单调参"
+ ],
+ [
+  "BenchDiag",
+  "架空验车自检（灰度与四轮逐个点动）",
+  "Modules",
+  "默认关闭不接管电机。显式进入后依次检查七路灰度极性顺序，以及左前A/右前B/左后C/右后D 单轮低占空比限时点动，双键随时急停退出。",
+  "BenchDiag diag; int8_t m[4];\nBenchDiag_Init(&diag, /* 点动占空比 */ 25U, /* 单次限时ms */ 1500UL);\nBenchDiag_Enter(&diag, now);\nBenchStep st = BenchDiag_Update(&diag, now, key_evt, m);",
+  "舵机菜单调参"
+ ]
+]

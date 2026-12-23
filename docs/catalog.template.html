@@ -1,0 +1,42 @@
+<!DOCTYPE html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>XC · 四轮小车通用模块速查库</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#112937;font:15px/1.7 "Microsoft YaHei",sans-serif}header{background:#102d38;color:white;padding:22px 5vw}header b{color:#6ce3c5;letter-spacing:2px}h1{font-size:26px;margin:4px 0}header p{margin:0;color:#d0e0e5}main{display:grid;grid-template-columns:295px minmax(0,1fr);gap:24px;max-width:1380px;margin:22px auto;padding:0 20px}aside,article{background:white;border:1px solid #dce3e7;border-radius:12px;padding:19px;min-width:0}aside{align-self:start;position:sticky;top:10px;max-height:95vh;overflow:auto}input,button{font:inherit;padding:7px 11px;border-radius:6px;border:1px solid #cad7dc;background:white;color:#143841;cursor:pointer;margin:3px 2px}button:hover,.active{background:#d8f6ee;border-color:#64bfab}input{width:100%}#cats{display:flex;flex-wrap:wrap;gap:4px;margin:8px 0 10px}#cats button{font-size:12px;padding:4px 8px;margin:0;border-radius:99px}nav button{width:100%;text-align:left;border:0;margin:1px 0;font-size:14px}h2{margin:0;font-size:23px}h3{margin:20px 0 5px}small{display:block;color:#42716c}pre{max-height:48vh;overflow:auto;background:#102d38;color:#eaf6f6;padding:16px;border-radius:8px;line-height:1.6;tab-size:4;font-size:14px}strong{color:#007669}details{margin:12px 0}summary{cursor:pointer;font-weight:bold}#msg{color:#047560;margin-left:8px}#files{overflow-wrap:anywhere}.tip{background:#edf9f6;border-left:4px solid #0e9f88;padding:10px 14px;border-radius:6px;margin:10px 0;font-size:14px}.tag{display:inline-block;background:#e6f6f2;color:#056355;font-size:12px;padding:2px 8px;border-radius:99px;margin-left:8px;vertical-align:middle}a{color:#007669}@media(max-width:720px){main{display:block;padding:0 10px}aside{position:static;max-height:260px;margin-bottom:14px}h1{font-size:21px}}
+</style>
+<header><b>XC / C99 · 通用模块与赛题组合库</b><h1>四轮小车 · 通用模块速查与复制中心</h1><p>按分类或关键词挑功能 → 看中文注释改参数 → 一键复制源码拼装。全部源码、比赛组合示例、主循环蓝图与采购标定表已内嵌，断网可用。</p></header>
+<main><aside><input id="q" placeholder="搜索模块或用途（如 掉头 / 维特 / 调参）" aria-label="搜索"><div id="cats"></div><nav id="nav"></nav></aside><article>
+<h2 id="title"></h2><small id="files"></small><p id="info"></p>
+<div class="tip">使用原则：初始化只调用一次；控制周期默认 10 ms，传入无符号毫秒时钟 <code>now</code>，切勿在主循环里加阻塞 <code>Delay_ms</code>。所有默认参数宏与中文调参说明都在 <code>.h</code> 顶部，复制后按需改数即可。</div>
+<button id="copy">复制调用示例</button><span id="msg" role="status"></span><pre id="sample"></pre>
+<h3>复制模块源码（已自动附带依赖文件）</h3><p>按下方文件名保存到工程目录，把 <code>.c</code> 加入 Keil 编译列表并设置头文件搜索路径。已有同名文件只保留一份。</p><div id="code"></div>
+<details><summary>两套比赛级实战组合（路线执行 + 定距无轨直行）· Examples/ContestCombos</summary><p>组合 ① RouteRunner（路口动作表、计 N 圈、到站停等、超时与急停）；组合 ② BlindTravelRunner（编码器+陀螺仪定距减速 / 无编码器定时锁航向）。</p><button id="copyCombo">复制 ContestCombos (.h + .c)</button><pre id="combo"></pre></details>
+<details><summary>多模块 10 ms 主循环拼装蓝图（含外设门禁、架空自检、CSV导出）· Examples/MainLoopTemplate.c</summary><p>完整示范多频率分频（10 ms 控制 / 60 ms 超声 / 100 ms 显示）、陀螺仪非阻塞校准、统一安全仲裁口与 50 ms 看门狗喂狗。</p><button id="copyTpl">复制 MainLoopTemplate.c</button><pre id="tpl"></pre></details>
+<details><summary>十段独立组合示例 · Examples/UseModules.c</summary><pre id="ex"></pre></details>
+<details><summary>STM32F103 硬件外设驱动（引脚宏全在 .h 顶部，换脚只改一行）</summary><p>全部基于标准外设库。SoftBus / SerialIO / VisionRx 依赖 System/Delay。串口收发推荐用全双工 <code>SerialIO</code>（与旧 <code>VisionRx</code> 二选一）。</p><div id="ports"></div></details>
+<details open><summary>五项赛题能力硬件采购方案、同时接入共存引脚总表与 5 分钟标定速查卡</summary><pre style="white-space:pre-wrap" id="hw"></pre></details>
+</article></main>
+<script>
+const db=__DATA__, el=id=>document.getElementById(id);
+const deps={
+  Line7:['TrackConfig.h'],
+  Tracker:['TrackConfig.h','Line7.h','Line7.c','PID.h','PID.c'],
+  GyroCruise:['Heading.h','Heading.c','Drive.h','Drive.c'],
+  TaskSelect:['Buttons.h','Buttons.c'],
+  BenchDiag:['Buttons.h','Buttons.c'],
+  SafetyArbiter:['RangeGate.h','RangeGate.c'],
+  Mpu6050:['RegIO.h'],
+  Urm09:['RegIO.h']
+};
+let curCat='全部';
+function copy(node,b){const done=()=>{b.textContent='已复制';setTimeout(()=>b.textContent=b.dataset.label,1300)};const fallback=()=>{let r=document.createRange();r.selectNodeContents(node);let s=getSelection();s.removeAllRanges();s.addRange(r);if(document.execCommand('copy'))done();else el('msg').textContent='已选中，请按 Ctrl+C'};if(navigator.clipboard)navigator.clipboard.writeText(node.textContent).then(done,fallback);else fallback()}
+function file(container,name){let d=document.createElement('details'),t=document.createElement('summary'),p=document.createElement('pre'),b=document.createElement('button');t.textContent=name;p.textContent=db.src[name];b.textContent=b.dataset.label='复制 '+name;b.onclick=()=>copy(p,b);d.append(t,b,p);container.append(d)}
+function filterNav(){let kw=el('q').value.toLowerCase().trim();[...el('nav').children].forEach((b,i)=>{let item=db.items[i], catOk=(curCat==='全部'||item[5]===curCat), kwOk=!kw||item.join(' ').toLowerCase().includes(kw);b.hidden=!(catOk&&kwOk)})}
+function show(i){let [name,title,dir,desc,example,cat]=db.items[i];el('title').innerHTML=title+' / '+name+'<span class="tag">'+cat+'</span>';el('info').textContent=desc;el('sample').textContent='#include "'+name+'.h"\n'+example;let list=[...(deps[name]||[]),name+'.h',name+'.c'];el('files').textContent='所需文件：'+list.join('  ·  ');el('code').replaceChildren();list.forEach(n=>file(el('code'),n));el('code').firstChild.open=true;[...el('nav').children].forEach((b,j)=>b.classList.toggle('active',i===j));el('msg').textContent=''}
+['全部','循迹路口','编码器定速','陀螺仪航向','避障视觉通信','舵机菜单调参'].forEach(cat=>{let b=document.createElement('button');b.textContent=cat;if(cat==='全部')b.classList.add('active');b.onclick=()=>{curCat=cat;[...el('cats').children].forEach(x=>x.classList.toggle('active',x===b));filterNav()};el('cats').append(b)});
+db.items.forEach(([n,title],i)=>{let b=document.createElement('button');b.textContent=(i+1)+'. '+title+' ('+n+')';b.title=n;b.onclick=()=>show(i);el('nav').append(b)});
+el('q').oninput=filterNav;
+el('copy').dataset.label=el('copy').textContent;el('copy').onclick=()=>copy(el('sample'),el('copy'));
+el('copyTpl').dataset.label=el('copyTpl').textContent;el('copyTpl').onclick=()=>copy(el('tpl'),el('copyTpl'));
+el('copyCombo').dataset.label=el('copyCombo').textContent;el('copyCombo').onclick=()=>copy(el('combo'),el('copyCombo'));
+el('hw').textContent=db.hw;el('ex').textContent=db.example;el('tpl').textContent=db.template;el('combo').textContent=db.combos;db.ports.forEach(n=>file(el('ports'),n));show(2);
+</script></html>

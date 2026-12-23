@@ -1,0 +1,313 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>XC 四轮小车：江科大新手模块上手与硬件平替说明书</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f6fa;color:#1b2838;font:16px/1.88 "Microsoft YaHei","Segoe UI",sans-serif}
+header{background:#16354d;color:#fff;padding:22px 5vw}
+header b{font-size:22px}
+header p{margin:4px 0;opacity:.88;font-size:14px}
+.layout{display:grid;grid-template-columns:265px minmax(0,960px);gap:30px;max-width:1320px;margin:28px auto;padding:0 22px}
+nav{position:sticky;top:20px;align-self:start;max-height:90vh;overflow:auto;background:#fff;border:1px solid #dbe4ed;padding:18px;border-radius:10px;font-size:13.5px}
+nav b{display:block;color:#16354d;margin-bottom:8px;font-size:14px}
+nav a{display:block;padding:6px 0;text-decoration:none;color:#245471;border-bottom:1px dashed #edf2f7}
+nav a:hover{color:#08658f;font-weight:bold}
+main{min-width:0;background:#fff;border:1px solid #dbe4ed;border-radius:12px;padding:30px 40px}
+h1{font-size:28px;line-height:1.45;margin-top:0}
+h2{font-size:22px;border-bottom:2px solid #dceaf2;padding-bottom:8px;margin-top:42px;scroll-margin-top:20px;color:#14334b}
+h3{font-size:18px;margin-top:26px;color:#1c4767}
+a{color:#08658f;overflow-wrap:anywhere}
+p{margin:12px 0}
+code{font-family:Consolas,monospace;background:#edf3f8;padding:2px 6px;border-radius:4px;font-size:14px;overflow-wrap:anywhere}
+pre{background:#142b3d;color:#e6eff7;border-radius:8px;padding:18px;overflow:auto;font:13.5px/1.7 Consolas,monospace;white-space:pre}
+pre code{background:none;padding:0;color:inherit;font-size:inherit}
+.tip{background:#edf9f6;border-left:4px solid #0e9f88;padding:12px 16px;border-radius:6px;margin:16px 0;font-size:15px}
+.warn{background:#fff8eb;border-left:4px solid #d9822b;padding:12px 16px;border-radius:6px;margin:16px 0;font-size:15px}
+.table{overflow-x:auto;margin:18px 0}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{border:1px solid #d5e0ea;padding:10px 12px;text-align:left;vertical-align:top}
+th{background:#eaf2f8;color:#16354d}
+tr:nth-child(even){background:#f8fafc}
+li{margin:7px 0}
+footer{font-size:13px;color:#637487;border-top:1px solid #ddd;margin-top:40px;padding-top:15px}
+@media(max-width:850px){.layout{display:block;padding:0 12px}nav{position:static;max-height:240px;margin-bottom:20px}main{padding:20px}h1{font-size:24px}}
+@media print{body{background:#fff;font-size:11pt}.layout{display:block;margin:0;padding:0;max-width:none}header,nav{display:none}main{border:0;padding:0}h2{break-after:avoid}table,pre{font-size:9pt}tr{break-inside:avoid}@page{size:A4;margin:16mm}}
+</style></head><body>
+<header><b>XC · 四轮小车新手说明书（第 3 册）</b><p>江科大 STM32 标准外设库视角 · 模块调用 · 底层原理与守则 · 硬件平替选购标准（离线阅读版）</p></header>
+<div class="layout">
+<nav>
+<b>目录导航</b>
+<a href="#ch1">第 1 章：看懂文件夹分工</a>
+<a href="#ch2">第 2 章：函数怎么调（3 步套路）</a>
+<a href="#ch2-ex">  · 4 个手把手代码示例</a>
+<a href="#ch3">第 3 章：29 个模块大白话查表</a>
+<a href="#ch4">第 4 章：底层原理与 6 条红线</a>
+<a href="#ch5">第 5 章：硬件平替选购能力标准</a>
+<a href="#ch5-calc">  · 30 秒防烧板算术公式</a>
+<a href="#ch6">第 6 章：4 天零压力复习路线</a>
+</nav>
+<main>
+<h1>XC 四轮小车：江科大新手模块上手与硬件平替说明书</h1>
+<div class="tip"><strong>写给正在复习 STM32 的你：</strong>你跟着江科大已经学到 Flash 闪存了，说明前面 <strong>GPIO、EXTI 外部中断、TIM 定时器和 PWM、USART 串口、I2C、IWDG 看门狗</strong> 其实全都学过，只是隔了一段时间手生。这套代码底层 <strong>100% 就是江科大标准外设库写法</strong>，没有任何复杂操作系统。把这本说明书当成字典和步骤本，用哪块翻哪页，完全不用死记硬背。</div>
+
+<h2 id="ch1">第 1 章：别慌，先看懂文件夹怎么分工（江科大对照）</h2>
+<p>整个工程目录都在 <code><project-root></code>，Keil 入口始终是 <code>Project.uvprojx</code>（目标 <code>Target 1</code>）。你以前跟着江科大建的 3 个文件夹还在原位没动，新加的只有 <strong>3 个文件夹</strong>：</p>
+<div class="table"><table><thead><tr><th>文件夹 / 文件</th><th>对照江科大教程里的什么</th><th>里面装的是什么</th></tr></thead><tbody>
+<tr><td><code>User/</code>、<code>System/</code>、<code>Hardware/</code></td><td><strong>原版江科大工程</strong></td><td>原车就能直接烧录跑循迹的基础代码：<code>main.c</code>、<code>Delay.c</code>、<code>PWM.c</code>、<code>motor.c</code>、<code>GraySensor.c</code>、<code>OLED.c</code>、<code>Key.c</code>、<code>Runtime.c</code></td></tr>
+<tr><td><code>Modules/</code>（大脑，29 个）</td><td>类似江科大里的 <code>PID.c</code></td><td><strong>纯算法，完全不碰 STM32 引脚！</strong> 只管算数：你喂给它传感器数据，它帮你算出左右轮速度或当前状态</td></tr>
+<tr><td><code>Ports/F103/</code>（手脚，8 组）</td><td>类似江科大 <code>CountSensor.c</code>、<code>MyI2C.c</code>、<code>Serial.c</code></td><td><strong>专门管 STM32 具体引脚、定时器和中断</strong>（编码器脉冲、软 I2C、串口收发、蜂鸣器、舵机）。<strong>所有引脚宏全在 <code>.h</code> 最顶部，换脚只改一行</strong></td></tr>
+<tr><td><code>Examples/</code>（抄作业模板）</td><td>写好的 <code>main.c</code> 范例</td><td><code>UseModules.c</code>（10 段最小积木）、<code>ContestCombos.h/.c</code>（路线表 + 盲走组合）、<code>MainLoopTemplate.c</code>（多模块主循环总模板）</td></tr>
+<tr><td><code>release/modules.html</code></td><td><strong>离线查表网页（最推荐先双击打开）</strong></td><td>浏览器直接打开断网可用：左侧按功能点选模块 → 看中文参数注释和调用代码 → 一键复制源码</td></tr>
+</tbody></table></div>
+
+<h3>整辆车运行的数据流（记这一张图就够了）</h3>
+<pre><code>  [实体传感器引脚]  --->  [Ports/F103/ 底层驱动]  --->  [Modules/ 纯算法大脑]
+   (灰度/编码器/            (读 GPIO、读中断计数、        (算偏差、算转速、
+    陀螺仪/超声/蓝牙)        收串口字节、读 I2C)          算转弯、算路线步骤)
+                                                              |
+                                                              v
+  [四轮 TB6612 电机] <--- [Hardware/motor.c 输出] <--- [SafetyArbiter 安全门]
+   (PA6/PA7 STBY 关断)      (每周期最后只赋值一次)        (检查急停/掉线/近障)</code></pre>
+
+<h2 id="ch2">第 2 章：封装函数怎么调？（江科大 3 步通用套路）</h2>
+<p>先花 2 分钟唤醒 3 个容易忘的 C 语言与 Keil 小细节：</p>
+<ol>
+<li><strong>为什么每个模块函数第一个参数都要写 <code>&amp;变量</code>？</strong><br>江科大写 <code>OLED_ShowNum()</code> 时全车只有 1 块屏幕，所以函数里直接用了全局变量。但小车有<strong>左、右两个编码器</strong>，可能需要同时记两段秒表。把状态装进一个结构体变量（例如 <code>Odom odom_l, odom_r;</code>），调用时把地址 <code>&amp;odom_l</code> 传进去，同一套函数就能管多个实例且互不打架。</li>
+<li><strong>Keil 里怎么把一个新模块加进工程？（3 步）</strong>
+<ul>
+<li>① 把需要的 <code>.c</code> 文件放到工程目录，双击 Keil 左侧分组（如 <code>Modules</code>），把 <code>.c</code> 加进去；</li>
+<li>② 点 Keil 顶部<strong>魔术棒 → C/C++ → Include Paths</strong>，确认包含 <code>Modules</code> 和 <code>Ports\F103</code>；</li>
+<li>③ 如果启用特殊模式宏（如共存模式 <code>XC_USART1_FULL_DUPLEX=1, XC_COEXIST_ENCODER_UART=1</code>），填在魔术棒 <strong>C/C++ → Define</strong> 框里，英文逗号隔开。</li>
+</ul></li>
+<li><strong>29 个模块全都是同一个“3 步套路”</strong>：
+<ul>
+<li><strong>第 1 步</strong>：在函数外定义一个结构体变量（<code>static 模块名 变量;</code>）；</li>
+<li><strong>第 2 步</strong>：在 <code>while(1)</code> 前面或动作开始时调一次 <code>模块名_Init(&amp;变量, ...)</code> 或 <code>_Start(...)</code>；</li>
+<li><strong>第 3 步</strong>：在 <code>while(1)</code> 的 10 ms 节拍里调一次 <code>模块名_Update(&amp;变量, now, ...)</code>。</li>
+</ul></li>
+</ol>
+
+<h3 id="ch2-ex">手把手示例 1：七路循迹（GraySensor + Line7 + Tracker）</h3>
+<pre><code>#include "Delay.h"
+#include "Motor.h"
+#include "GraySensor.h"
+#include "Tracker.h"
+
+static Line7   my_row;   /* 第 1 步：建结构体变量（存滤波历史） */
+static Tracker my_car;   /* 第 1 步：建结构体变量（存 PID 和丢线计时） */
+
+int main(void)
+{
+    uint32_t last_10ms;
+
+    NVIC_PriorityGroupConfig(NVIC_PriorityGroup_2); /* 全局中断分组，只调这一次！ */
+    Delay_Init();
+    Motor_Init();
+    GraySensor_Init();
+
+    /* 第 2 步：上电初始化一次 */
+    last_10ms = Delay_GetTick();
+    Line7_Init(&amp;my_row);
+    Tracker_Init(&amp;my_car, last_10ms);
+
+    while(1)
+    {
+        uint32_t now = Delay_GetTick(); /* 读取当前毫秒时间（类似秒表） */
+
+        /* 第 3 步：每满 10 ms 执行一次控制，绝不写 Delay_ms(10)！ */
+        if((uint32_t)(now - last_10ms) &gt;= 10UL)
+        {
+            int8_t out_l = 0, out_r = 0;
+            last_10ms = now;
+
+            GraySensor_UpdateAll();                                      /* 读 7 个引脚 */
+            Line7_Push(&amp;my_row, GraySensor_GetPattern());                /* 滤波并算位置偏差 */
+            Tracker_Update(&amp;my_car, &amp;my_row, now, 50U, &amp;out_l, &amp;out_r);  /* 50% 基础占空比 */
+            Motor_SetLeftRight(out_l, out_r);                            /* 统一输出给左右电机 */
+        }
+    }
+}</code></pre>
+
+<h3>手把手示例 2：见路口计数 + 原地差速左转 90°（Line7 + Marker + Turn）</h3>
+<pre><code>static Marker  my_mark;
+static Turn    my_turn;
+static uint8_t turning = 0U;
+
+/* 初始化一次：路口确认 10ms、离开 40ms、防重复冷却 300ms */
+Marker_Init(&amp;my_mark, 10UL, 40UL, 300UL);
+
+/* 放进 10 ms 控制节拍里： */
+if(!turning)
+{
+    uint8_t bits = GraySensor_GetPattern();
+    uint8_t hit  = (Line7_JunctionType(bits) != LINE7_JUNCTION_NONE); /* 识别到岔口/十字 */
+
+    /* 正常循迹... */
+    if(Marker_Update(&amp;my_mark, now, hit, (uint8_t)(bits == 0x08U)))
+    {
+        if(my_mark.count == 2UL) /* 数到第 2 个路口时左转 90°（+1 左，-1 右） */
+        {
+            const TurnConfig cfg = TURN_CONFIG_90_SKID; /* 默认四轮原地差速参数宏 */
+            Turn_Start(&amp;my_turn, &amp;cfg, +1, now);
+            turning = 1U;
+        }
+    }
+}
+else
+{
+    uint8_t bits = GraySensor_GetPattern();
+    TurnState st = Turn_Update(&amp;my_turn, now,
+                               (uint8_t)((bits &amp; 0x08U) == 0U), /* 是否已离开旧线中心 */
+                               (uint8_t)(bits == 0x08U),        /* 是否捕到新线中心 */
+                               &amp;out_l, &amp;out_r);
+    if(st == TURN_DONE || st == TURN_FAILED) turning = 0U;
+}</code></pre>
+
+<h3>手把手示例 3：编码器测速与精准定距 1 米停车（EncoderIO + Odom + WheelPI + Travel）</h3>
+<pre><code>static Odom    enc_l, enc_r;
+static WheelPI pi_l, pi_r;
+static Travel  go_1m;
+
+/* 上电初始化（1273 是 65mm 轮估算值，实车务必用手推 1 米实测替换！） */
+EncoderIO_Init();
+{
+    uint32_t t0 = Delay_GetTick(), cl = 0, cr = 0;
+    const WheelConfig  wcfg = WHEEL_CONFIG_DEFAULT;
+    const TravelConfig tcfg = TRAVEL_CONFIG_DEFAULT;
+    EncoderIO_Read(&amp;cl, &amp;cr);
+    Odom_Init(&amp;enc_l, t0, cl, 1273UL, 30UL, 120UL, 2500UL);
+    Odom_Init(&amp;enc_r, t0, cr, 1273UL, 30UL, 120UL, 2500UL);
+    WheelPI_Init(&amp;pi_l, &amp;wcfg);
+    WheelPI_Init(&amp;pi_r, &amp;wcfg);
+    Travel_Start(&amp;go_1m, &amp;tcfg, 1000UL, t0); /* 目标定距 1000 mm（1 米） */
+}
+
+/* 放进 10 ms 控制节拍里： */
+{
+    uint32_t cl = 0, cr = 0, avg_mm;
+    int32_t target_mms = 0;
+    EncoderIO_Read(&amp;cl, &amp;cr);
+    Odom_UpdateWithDir(&amp;enc_l, now, cl, (prev_l &lt; 0) ? -1 : 1);
+    Odom_UpdateWithDir(&amp;enc_r, now, cr, (prev_r &lt; 0) ? -1 : 1);
+    avg_mm = (enc_l.mm + enc_r.mm) / 2UL;
+
+    if(Travel_Update(&amp;go_1m, now, avg_mm, &amp;target_mms) == TRAVEL_RUNNING)
+    {
+        out_l = WheelPI_Update(&amp;pi_l, now, target_mms, enc_l.signed_mm_s, enc_l.valid);
+        out_r = WheelPI_Update(&amp;pi_r, now, target_mms, enc_r.signed_mm_s, enc_r.valid);
+    }
+    else { out_l = 0; out_r = 0; } /* 到点自动刹停 */
+}</code></pre>
+
+<h3>手把手示例 4：蓝牙在线调参 vs 换插视觉板（SerialIO 只需改 3 行）</h3>
+<pre><code>/* 平时插 HC-05 蓝牙调参：用 CmdTune（手机发 "SPD=55\n" 改速度，"STOP\n" 急停，"?" 导 CSV） */
+while(SerialIO_Pop(&amp;rx_byte, &amp;rx_tick))
+{
+    CmdTuneEvent ev = CmdTune_Push(&amp;my_tune, rx_byte);
+    if(ev == CMD_TUNE_STOP) remote_stop = 1U;
+}
+
+/* 比赛插 OpenMV / K210 跑视觉题时，把上面 4 行换成下面这 3 行即可： */
+while(SerialIO_Pop(&amp;rx_byte, &amp;rx_tick))
+{
+    (void)Vision_PushByte(&amp;my_vision, rx_byte, rx_tick); /* 自动校验 0xAA 0x55 八字节帧 */
+}</code></pre>
+
+<h2 id="ch3">第 3 章：29 个模块大白话查表（按功能挑，不用背）</h2>
+<p>标 <strong>★ 必看</strong> 的是复习起步最先看的 7 个核心积木，其余遇到对应赛题再去 <code>release/modules.html</code> 点开复制即可。</p>
+
+<h3>组 1：循迹、路口与动作编排</h3>
+<div class="table"><table><thead><tr><th>模块名</th><th>一句话干嘛用的</th><th>输入 → 输出</th><th>优先级</th></tr></thead><tbody>
+<tr><td><code>Line7</code></td><td>给 7 路灰度滤波，算出偏左/偏右多少，并认出左岔、右岔、十字/T字</td><td>7 位位图 → 偏差 <code>-100..+100</code> 与路口类型</td><td><strong>★ 必看</strong></td></tr>
+<tr><td><code>Tracker</code></td><td>完整循迹大脑：PID + 鱼骨抗干扰 + 短断线保持 + 冲出赛道 0.8s 自动停</td><td><code>Line7</code> → 左右占空比 <code>left, right</code></td><td><strong>★ 必看</strong></td></tr>
+<tr><td><code>Marker</code></td><td>给横线/路口计数，带去抖和冷却，防止一个路口被重复算两次</td><td>“看到路口”布尔值 → 是否新计 1 次与总数</td><td><strong>★ 必看</strong></td></tr>
+<tr><td><code>Turn</code></td><td>四轮原地差速左/右转 90°、180° 掉头（内轮反转，克服轮胎横滑）</td><td>是否离旧线/捕新线 → 占空比与是否转完</td><td><strong>★ 必看</strong></td></tr>
+<tr><td><code>Steps</code></td><td>动作剧本表：把“循迹→转弯→直行→停车”写成数组一步步自动跑，带超时</td><td>当前步是否完成 → 自动切下一步或超时停</td><td><strong>★ 必看</strong></td></tr>
+<tr><td><code>Stopwatch</code></td><td>无阻塞秒表：记每圈用时、当前步花了多久、是否超时</td><td>毫秒时钟 <code>now</code> → 耗时 ms</td><td>☆ 按需</td></tr>
+<tr><td><code>Pulse</code></td><td>无阻塞声光节拍器：让蜂鸣器“滴-滴”响 2 声但不卡住主循环</td><td><code>now</code> → 输出 <code>0/1</code> 给 <code>SignalIO_Set</code></td><td>☆ 按需</td></tr>
+</tbody></table></div>
+
+<h3>组 2：编码器测速与精准定距</h3>
+<div class="table"><table><thead><tr><th>模块名</th><th>一句话干嘛用的</th><th>输入 → 输出</th><th>优先级</th></tr></thead><tbody>
+<tr><td><code>Odom</code></td><td>把编码器脉冲换算成真实速度（<code>mm/s</code>）和路程（<code>mm</code>），支持单相/双相</td><td>脉冲数与 <code>ppm</code> → <code>signed_mm_s</code>、<code>mm</code></td><td><strong>★ 必看</strong></td></tr>
+<tr><td><code>WheelPI</code></td><td>轮速闭环（前馈 + PI）：上坡、电量变低都紧贴目标速度，带堵转保护</td><td>目标/实测速度 → 占空比 <code>-100..100</code></td><td>☆ 定速题</td></tr>
+<tr><td><code>Travel</code></td><td>梯形减速定距停车：快到目标距离前平滑减速，防止冲过线</td><td>当前里程 <code>mm</code> → 目标速度 <code>mm/s</code></td><td>☆ 定距题</td></tr>
+<tr><td><code>SpeedTrack</code></td><td>边循迹边按指定 <code>mm/s</code> 跑，还能按“剩余距离 ÷ 剩余时间”准点到达</td><td>偏差与剩余时间 → 左右目标速度</td><td>☆ 计时题</td></tr>
+<tr><td><code>Drive</code></td><td>把“前进量 + 转向差速量”合成不超限的左右轮占空比</td><td><code>forward, turn</code> → 限幅后 <code>left, right</code></td><td>☆ 辅助</td></tr>
+</tbody></table></div>
+
+<h3>组 3：陀螺仪无轨直行与定角</h3>
+<div class="table"><table><thead><tr><th>模块名</th><th>一句话干嘛用的</th><th>输入 → 输出</th><th>优先级</th></tr></thead><tbody>
+<tr><td><code>Mpu6050</code></td><td>通过软 I2C 初始化 MPU6050 并读取 Z 轴角速度（°/s）</td><td><code>SoftBus</code> → 角速度 <code>dps</code></td><td>☆ 无轨题</td></tr>
+<tr><td><code>Gyro</code></td><td>上电静止 1 秒测零偏，把角速度积分成连续多圈航向角 <code>total_yaw_deg</code></td><td><code>dps</code> → 连续多圈角度（不跳变）</td><td>☆ 无轨题</td></tr>
+<tr><td><code>WitImu</code></td><td>解包维特智能（JY61P/WT61）串口 11 字节协议，自带校验、多圈展开与超时</td><td>串口字节 → 无漂移航向角</td><td>☆ 多圈盲走</td></tr>
+<tr><td><code>Heading</code></td><td>航向角度 PD 控制器：锁直线或精准原地转 90°/180°（带 D 阻尼防过冲）</td><td>目标角与当前角 → 转向差速量</td><td>☆ 无轨题</td></tr>
+<tr><td><code>GyroCruise</code></td><td>无黑线盲走封装：按给定角度走直线，踩到黑线自动停止并上报</td><td>当前角度与是否见线 → 左右占空比</td><td>☆ 2024H 类</td></tr>
+</tbody></table></div>
+
+<h3>组 4：超声波避障、安全门禁与架空诊断</h3>
+<div class="table"><table><thead><tr><th>模块名</th><th>一句话干嘛用的</th><th>输入 → 输出</th><th>优先级</th></tr></thead><tbody>
+<tr><td><code>Urm09</code></td><td>读 I2C 超声波距离（mm），能区分“前面空旷超量程”和“线松了断线”</td><td><code>SoftBus</code> → 距离 <code>mm</code> 与状态码</td><td>☆ 避障跟车</td></tr>
+<tr><td><code>RangeGate</code></td><td>避障减速停车 / 跟车保持距离，内置三点中值滤波防单帧噪点误刹</td><td>距离 <code>mm</code> → 自动限制/清零前进占空比</td><td>☆ 避障跟车</td></tr>
+<tr><td><code>SafetyArbiter</code></td><td><strong>全车唯一安全门</strong>：查必需外设就绪/掉线、急停、近障，有问题直接锁 0</td><td>外设健康快照 → 裁决最终 <code>out_l, out_r</code></td><td><strong>★ 必看</strong></td></tr>
+<tr><td><code>BenchDiag</code></td><td>架空验车工具：按键先查 7 路灰度，再依次 25% 点动 A/B/C/D 四轮查接反</td><td>按键事件 → 单轮点动占空比</td><td>☆ 首日验车</td></tr>
+</tbody></table></div>
+
+<h3>组 5：视觉、通信、按键菜单与在线调参</h3>
+<div class="table"><table><thead><tr><th>模块名</th><th>一句话干嘛用的</th><th>输入 → 输出</th><th>优先级</th></tr></thead><tbody>
+<tr><td><code>Buttons</code></td><td>复用原车 K1/K2，防抖、短按、真实时间长按和双键优先急停</td><td>两按键电平 → 按键事件枚举</td><td>☆ 按键</td></tr>
+<tr><td><code>TaskSelect</code></td><td>赛场免烧录选关菜单：K1/K2 选题号、设圈数，长按 K2 倒计时发车</td><td>按键事件 → 题号、参数与运行态</td><td>☆ 赛场菜单</td></tr>
+<tr><td><code>CmdTune</code></td><td>手机蓝牙/电脑串口免烧录改参数（带上下限防误输）、远程 <code>STOP</code> 急停</td><td>串口字节 → 修改绑定变量并返事件</td><td>☆ 调参神器</td></tr>
+<tr><td><code>Vision</code></td><td>解析 OpenMV/K210 发来的 <code>0xAA 0x55</code> 8 字节视觉帧，带置信度与超时过滤</td><td>串口字节 → 识别编号、坐标与时效</td><td>☆ 视觉题</td></tr>
+<tr><td><code>SerialLink</code></td><td>带 CRC 校验的双向短帧协议：给视觉板发模式指令，或两车蓝牙互相通信</td><td>打包发字节 / 收字节解包</td><td>☆ 双车/视觉</td></tr>
+<tr><td><code>Servo</code></td><td>舵机角度限位与斜坡平滑转动（防猛甩扯坏云台或拉塌电源）</td><td>目标角度 → 平滑微秒脉宽给 <code>ServoIO</code></td><td>☆ 云台题</td></tr>
+<tr><td><code>SwitchIn</code></td><td>给光电对管/微动开关防抖，精准捕捉“放上药盒 / 取走药盒”瞬间</td><td>开关电平 → 稳定状态与边沿事件</td><td>☆ 2021F 类</td></tr>
+<tr><td><code>RegIO</code></td><td>I2C 总线读写抽象接口，把传感器驱动与具体芯片引脚彻底解耦</td><td>供传感器模块内部调用</td><td>☆ 无需手调</td></tr>
+</tbody></table></div>
+
+<h2 id="ch4">第 4 章：核心底层原理与 6 条上车红线（使用守则）</h2>
+<h3>三个最关键的江科大底层原理</h3>
+<ol>
+<li><strong>为什么绝不用 <code>Delay_ms()</code>？（<code>SysTick</code> 1 ms 非阻塞时间片）</strong><br><code>System/Delay.c</code> 用内核 <code>SysTick</code> 每 1 ms 把计数器加 1。主循环用 <code>(uint32_t)(now - last) &gt;= 10UL</code> 判断是否到点（无符号减法哪怕跑 49 天溢出也不会算错），实现<strong>串口随时取、控制 10 ms、超声 60 ms、OLED 100 ms</strong> 同时跑且谁不卡谁。</li>
+<li><strong>中断优先级怎么排？（分组只在 <code>main()</code> 开头设一次）</strong><br>统一在 <code>main()</code> 最开头调用一次 <code>NVIC_PriorityGroupConfig(NVIC_PriorityGroup_2)</code>，驱动内部绝不改分组。优先级从高到低：<strong>HardFault 异常（硬件最高，立刻断电机） &gt; <code>SysTick</code>(抢占0) &gt; 编码器 <code>EXTI0/1</code>(抢占1) &gt; 串口 <code>USART1</code>(抢占2)</strong>。</li>
+<li><strong>48 脚 C8T6 怎么让“编码器 + 蓝牙调参 + 灰度 + 陀螺仪 + 超声 + 声光”共存？</strong><br>开启全局宏 <code>XC_USART1_FULL_DUPLEX=1, XC_COEXIST_ENCODER_UART=1</code> 后：<code>PA0/1</code> 接左右单相编码器、<code>PA9/10</code> 接全双工串口（蓝牙/视觉换插）、<code>PB1</code> 接最左灰度探头 7、<code>PB0</code> 接单脚声光提示、<code>PB14/15</code> 并联 <code>MPU6050</code> 与 <code>URM09</code>、<code>PA6/7</code> 永久保留 <code>STBY</code> 关断。<em>若练 2017 L 频繁倒车泊车题，则把编码器 B 相接 <code>PB0/1</code> 切到双相正交宏 <code>XC_USART1_RX=1, ENCODER_IO_MODE=2</code>（探头 7 挪到 <code>PA9</code>）。</em></li>
+</ol>
+
+<div class="warn"><strong>六条上车绝不能踩的红线（使用守则）：</strong>
+<ol>
+<li><strong>严禁主循环阻塞 <code>Delay_ms()</code></strong> —— 卡死超 50 ms 会触发看门狗断电锁停。</li>
+<li><strong>每 10 ms 只在最后统一输出一次电机</strong> —— 前面只算 <code>out_l, out_r</code>，最后必过 <code>SafetyArbiter</code>。</li>
+<li><strong>永远保留 <code>PA6/PA7</code> 控制驱动 <code>STBY</code></strong> —— 切勿焊死到 3.3 V。</li>
+<li><strong>所有接入 STM32 的信号必须 <code>3.3 V</code> 且全车 <code>GND</code> 共地</strong> —— <code>PC13/14/15</code> 与 <code>PA0/PA1</code> 均<strong>非 5V 容忍脚</strong>，灌 5V 极易烧脚！</li>
+<li><strong>改完线或代码，先架空车轮进 <code>BenchDiag</code> 点动测转向</strong>，再放地上跑。</li>
+<li><strong>只在停车待机时导出 CSV 日志</strong>，严禁在 10 ms 跑车循环里狂发串口打印。</li>
+</ol></div>
+
+<h2 id="ch5">第 5 章：硬件平替选购“能力标准手册”（自己淘低价防踩坑）</h2>
+<p>不用绑死贵价品牌。只要你自己挑的平替件<strong>满足下方「硬指标」且不踩「避坑红线」</strong>，都能直接接进这套代码里用！（具体拆成“一台车首购 / 备件和双车 / 视觉扩展”的三张估价表见 <code>docs/PURCHASE-CHECKLIST.md</code>。）</p>
+
+<div class="tip" id="ch5-calc"><strong>下单前必会的一道 30 秒算术题（电机 + 驱动 + 电池绝不烧板公式）：</strong><br>
+<code>满充单轮堵转电流 ≈ 商品标称堵转电流 × (电池满充电压 ÷ 电机额定电压)</code><br>
+<strong>铁律：</strong>驱动板单轮持续电流 <strong>&gt;</strong> 满充单轮堵转电流，且 电池持续放电电流（<code>容量Ah × 倍率C</code>）<strong>&gt;</strong> <code>4 × 满充单轮堵转电流</code>！<br>
+<em>例：<code>7.4 V</code> 电机标称堵转 <code>1.8 A</code>，接 <code>2S</code> 满充 <code>8.4 V</code> 时为 <code>1.8 × (8.4 ÷ 7.4) ≈ 2.04 A</code>。单通道 <code>TB6612</code>（<code>1.2 A</code>）会超标；但把 <strong>1 块 <code>TB6612</code> 的 A+B 两通道硬并联带 1 轮</strong>，持续能力翻倍到 <code>2.4 A</code>（峰值 <code>6.4 A</code>）&gt; <code>2.04 A</code>，4 块板驱动 4 轮，省钱稳妥且代码零改动！</em></div>
+
+<div class="table"><table><thead><tr><th>硬件类别</th><th>用来练什么</th><th>必须满足的硬指标（选平替核对）</th><th>低价平替思路（省钱合法玩法）</th><th>绝对不能踩的避坑红线</th></tr></thead><tbody>
+<tr><td><strong>1. 编码器减速电机（4 只同款）</strong></td><td>测速闭环、定距停车、准点跑圈</td><td>① <strong>4 只同型号同减速比</strong>；② 尾部 <strong>AB 相霍尔编码器支持 <code>3.3 V</code> 供电输出</strong>；③ 装轮空载极速 <code>1.2~1.8 m/s</code>（65mm 轮约 400~500 rpm）；④ 写明堵转电流</td><td>不绑死某家 <code>MG310</code>：任何 <code>3.3V</code> 霍尔编码器 <code>310 / 25GA-370 / 轻载 N20</code> 金属齿电机满足硬指标均可平替</td><td>❌ 严禁前后混装不同减速比电机；❌ <code>PA0/PA1</code> 非 5V 容忍，不可直灌 5V 编码器；❌ 不买无堵转电流标称的三无电机</td></tr>
+<tr><td><strong>2. 电机驱动模块</strong></td><td>四轮独立调速、硬件急停</td><td>① 逻辑兼容 <strong><code>3.3 V</code></strong>；② 带 <strong><code>PWM + IN1 + IN2 + STBY</code></strong> 脚；③ 单轮持续电流 &gt; 满充堵转电流；④ <code>VM</code> 耐压比满充高 <code>&gt;= 3 V</code></td><td>原装东芝 <code>TB6612FNG</code>（7~10元/块）：轻载 <code>&lt;1A</code> 堵转电机用 2 块；中载 <code>1.5~2.3A</code> 堵转电机用 <strong>4 块单板双路硬并联（2.4A/轮）</strong>，左两块 STBY 接 <code>PA6</code>、右两块接 <code>PA7</code></td><td>❌ 别买压降 2~3V 发热巨大的老 <code>L298N</code>；❌ 别买只有 <code>IN1/IN2</code> 两个脚的裸 <code>AT8236</code>（没 PWM 和 STBY，接不上原代码）</td></tr>
+<tr><td><strong>3. 动力电池与充电</strong></td><td>防一起步单片机重启</td><td>① <strong>动力型持续放电 <code>&gt;= 10 A</code></strong>；② 满充电压匹配电机（2S 标称 7.4V、满充 8.4V）；③ 配低压报警</td><td><strong>2 节正品动力 18650 电芯（10A~20A）+ <code>2S 15A</code> 动力保护板 + 串联电池盒</strong>，比航模软包更省钱耐造</td><td>❌ 绝不买手电筒拆机电池或 <code>2A</code> 小保护板（四电机齐起瞬间保护断电重启）；❌ 严禁过放</td></tr>
+<tr><td><strong>4. 稳压降压模块</strong></td><td>给 MCU、视觉和舵机供稳压 <code>5V</code></td><td><strong>开关型 DC-DC 降压</strong>，调准 <strong><code>5.0 V</code></strong>，额定 <code>&gt;= 2~3 A</code>；电机母线另并 <code>470~1000 uF / 25V</code> 电容</td><td><code>MP1584EN</code>、<code>LM2596S</code>、<code>Mini360</code> 几块钱模块皆可平替；装视觉/舵机时单加第 2 块独立 <code>5V</code> DC-DC</td><td>❌ 不用 <code>7805</code> 线性稳压；❌ 接核心板前必须先用万用表调准 <code>5.0 V</code>！</td></tr>
+<tr><td><strong>5. 七路循迹灰度</strong></td><td>循迹、认鱼骨、认路口</td><td>至少 7 路数字高低电平输出，<strong>支持 <code>3.3 V</code> 供电工作</strong></td><td>现车 <code>HJ-XJ7</code> 复用；备件买任何 <code>7/8 路</code> <code>3.3V</code> 数字灰度皆可，黑白反了改 <code>GRAY_SENSOR_BLACK_LEVEL</code> 一行</td><td>❌ <code>PC13/14/15</code> <strong>非 5V 容忍</strong>，必须接 <code>3.3 V</code> 供电！</td></tr>
+<tr><td><strong>6. 陀螺仪</strong></td><td>无黑线盲走、精准转弯</td><td>二选一：① <code>3.3V</code> I2C 地址 <code>0x68</code>（<code>MPU6050</code>）；② <code>3.3V</code> 串口输出维特 <code>0x55</code> 11 字节协议</td><td>初学几块钱买 <strong><code>MPU6050</code></strong> 就够跑通全部无轨代码；多圈长距离低零漂再升级 <code>JY61P / WT61</code></td><td>❌ 别买纯 SPI 接口的陀螺仪（当前 <code>SoftBus</code> 是 I2C）</td></tr>
+<tr><td><strong>7. 超声波测距</strong></td><td>防撞刹车、跟车定距</td><td>免改代码直连的是 <strong>I2C 版 <code>DFRobot URM09 (SEN0304)</code></strong>（与 MPU6050 共用 <code>PB14/15</code> 省脚）</td><td>极省钱可用 3~5 元 <strong><code>HC-SR04P</code>（带 P 的 3.3V 版）</strong>，但需多占 2 脚并手写定时器测脉宽驱动</td><td>❌ <code>URM09</code> 勿错买模拟量/单总线版；❌ <code>HC-SR04</code> 勿买老 5V 专供版</td></tr>
+<tr><td><strong>8. 蓝牙与串口</strong></td><td>无线调参、急停、导 CSV、双车</td><td><code>3.3 V</code> TTL 串口透传，支持 <code>115200</code> 波特率</td><td>只调参不练双车用 5~6 元 <strong><code>JDY-31 / HC-06</code></strong> 即可平替；练双车互连再买一对主从一体 <strong><code>HC-05 / BT04-A</code></strong></td><td>❌ 串口 <code>TX/RX</code> 须交叉接（模块 TX→PA10，RX→PA9）且共地</td></tr>
+<tr><td><strong>9. 视觉与云台舵机</strong></td><td>病房数字、色块障碍、云台瞄准</td><td>视觉板：自带算力 + <strong><code>3.3 V</code> TTL 串口</strong>，按 <code>Vision.h</code> 发 <code>0xAA 0x55</code> 8 字节帧；舵机：<code>5V</code> 独立供电、<code>3.3V</code> PWM</td><td><code>OpenMV4</code> 之外，<strong><code>K210 (CanMV)</code>、<code>MaixCam</code>、<code>ESP32-S3-CAM</code></strong> 皆可低价平替（发同样 8 字节帧，STM32 零改动）；舵机选 <strong><code>MG90S</code> 金属齿</strong></td><td>❌ 视觉板与舵机绝不能从 STM32 核心板取电，必须接独立外设域 <code>5V</code> DC-DC</td></tr>
+</tbody></table></div>
+
+<h2 id="ch6">第 6 章：零压力 4 天复习上手路线图（每天 30 分钟）</h2>
+<ol>
+<li><strong>第 1 天（找回江科大手感）</strong>：打开 <code>Project.uvprojx</code>，只看 <code>User/main.c</code>、<code>Hardware/motor.c</code>、<code>Hardware/GraySensor.c</code>，架空测一次原车按键与 7 路灰度显示。</li>
+<li><strong>第 2 天（学会“复制积木”）</strong>：浏览器双击打开 <code>release/modules.html</code>，对照 <code>Examples/UseModules.c</code> 只看前 3 段（循迹、计路口、90°转弯），记住“结构体 + <code>Init</code> + 10ms <code>Update</code>”。</li>
+<li><strong>第 3 天（看懂完整主循环）</strong>：翻一遍 <code>Examples/MainLoopTemplate.c</code>，重点看 10ms/60ms/100ms 怎么分频、串口怎么收调参命令、<code>SafetyArbiter</code> 怎么把关停车。</li>
+<li><strong>第 4 天（新硬件上车标定）</strong>：硬件到货装车后，按 <code>docs/HARDWARE.md</code> 最后一节《5 分钟实车标定速查卡》手推 1 米测 <code>ppm</code>、转 90° 看陀螺仪符号、测满电起步不重启，就能正式刷历届真题！</li>
+</ol>
+<footer>XC 模块库离线新手说明书 · 配套文件：<code>docs/01-使用与调试说明书.html</code> · <code>docs/02-代码与原理教学说明书.html</code> · <code>docs/PURCHASE-CHECKLIST.md</code> · <code>release/modules.html</code></footer>
+</main></div></body></html>
