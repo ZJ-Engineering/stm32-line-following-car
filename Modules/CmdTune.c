@@ -1,4 +1,5 @@
 #include "CmdTune.h"
+#include <math.h>
 #include <string.h>
 
 static char CmdTune_Upper(char c)
@@ -51,8 +52,24 @@ static uint8_t CmdTune_ParseFloat(const char *s, uint8_t len, float *out)
         }
     }
     if(!has_digit || i != len) return 0U;
-    *out = (float)(neg ? -val : val);
+    {
+        float res = (float)(neg ? -val : val);
+        if(!isfinite(res)) return 0U;
+        *out = res;
+    }
     return 1U;
+}
+
+static uint8_t CmdTune_StartsWithNoCase(const char *a, uint8_t a_len, const char *prefix)
+{
+    uint8_t i = 0U;
+    if(!a || !prefix) return 0U;
+    while(prefix[i] != '\0')
+    {
+        if(i >= a_len || CmdTune_Upper(a[i]) != CmdTune_Upper(prefix[i])) return 0U;
+        i++;
+    }
+    return (uint8_t)(i == a_len || a[i] == ' ' || a[i] == '\t');
 }
 
 static CmdTuneEvent CmdTune_EvalLine(CmdTune *ct)
@@ -68,6 +85,26 @@ static CmdTuneEvent CmdTune_EvalLine(CmdTune *ct)
     if(CmdTune_EqNoCase(&ct->line[start], (uint8_t)(end - start), "GO"))   return CMD_TUNE_GO;
     if(CmdTune_EqNoCase(&ct->line[start], (uint8_t)(end - start), "?") ||
        CmdTune_EqNoCase(&ct->line[start], (uint8_t)(end - start), "LIST")) return CMD_TUNE_QUERY;
+    if(CmdTune_EqNoCase(&ct->line[start], (uint8_t)(end - start), "TRACE") ||
+       CmdTune_EqNoCase(&ct->line[start], (uint8_t)(end - start), "DUMP")) return CMD_TUNE_TRACE;
+    if(CmdTune_EqNoCase(&ct->line[start], (uint8_t)(end - start), "RESET") ||
+       CmdTune_EqNoCase(&ct->line[start], (uint8_t)(end - start), "DEFAULT"))
+    {
+        return ct->locked ? CMD_TUNE_LOCKED : CMD_TUNE_RESET;
+    }
+    if(CmdTune_StartsWithNoCase(&ct->line[start], (uint8_t)(end - start), "BENCH"))
+    {
+        uint8_t arg_start = (uint8_t)(start + 5U);
+        uint8_t arg_len = 0U;
+        while(arg_start < end && (ct->line[arg_start] == ' ' || ct->line[arg_start] == '\t')) arg_start++;
+        while(arg_start + arg_len < end && arg_len < (CMD_TUNE_LINE_MAX - 1U))
+        {
+            ct->last_arg[arg_len] = ct->line[arg_start + arg_len];
+            arg_len++;
+        }
+        ct->last_arg[arg_len] = '\0';
+        return CMD_TUNE_BENCH;
+    }
 
     /* 查找 '=' 分隔符 */
     for(eq = start; eq < end; eq++)
@@ -93,8 +130,10 @@ static CmdTuneEvent CmdTune_EvalLine(CmdTune *ct)
         const TuneParam *p = &ct->table[i];
         if(p->name && p->target && CmdTune_EqNoCase(&ct->line[start], (uint8_t)(name_end - start), p->name))
         {
-            /* 严格安全范围检查：超范围直接拒绝，绝不把原值改坏 */
-            if(value < p->min_val || value > p->max_val) return CMD_TUNE_INVALID;
+            if(ct->locked) return CMD_TUNE_LOCKED;
+            /* 严格安全范围与有限性检查：超范围直接拒绝，绝不把原值改坏 */
+            if(!isfinite(p->min_val) || !isfinite(p->max_val) ||
+               value < p->min_val || value > p->max_val) return CMD_TUNE_INVALID;
             *(p->target) = value;
             ct->last_name = p->name;
             ct->last_value = value;
@@ -109,6 +148,12 @@ void CmdTune_Init(CmdTune *ct, const TuneParam *table, uint8_t count)
     memset(ct, 0, sizeof(*ct));
     ct->table = table;
     ct->count = count;
+}
+
+void CmdTune_SetLocked(CmdTune *ct, uint8_t locked)
+{
+    if(!ct) return;
+    ct->locked = locked ? 1U : 0U;
 }
 
 CmdTuneEvent CmdTune_Push(CmdTune *ct, uint8_t byte)

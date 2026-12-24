@@ -1,104 +1,275 @@
-# 硬件接线总表、同时接入共存配置、互斥矩阵与 5 分钟实车标定卡
+# 硬件连接框图、完整引脚映射表、电源/安全保护与实车调试手册
 
-> **动力组合满充电流校核与「一台车首购 / 备件和双车 / 视觉扩展」三表分级采购清单**：见 **[电赛小车硬件定型校核与三表分级采购方案（PURCHASE-CHECKLIST.md）](PURCHASE-CHECKLIST.md)**。
-
-本工程按**“基础车零改线直接跑 + 完整保留 `PA6/PA7` STBY 硬件故障关断 + 扩展按需共存选配”**设计。所有扩展外设的引脚、波特率、有效电平与中断优先级全部集中在 `Ports/F103/*.h` 顶部宏中，并由 [BoardPins.h](../Ports/F103/BoardPins.h) 提供编译期引脚冲突防呆检查。
-
-> 电气安全红线：
-> 1. 所有接入 STM32 GPIO 的信号必须为 **`3.3 V` 逻辑电平** 并与 STM32 **可靠共地（GND 相连）**，尤其 `PC13/PC14/PC15` 非 5V 容忍，`HJ-XJ7` 灰度传感器必须接 `3.3 V` 供电；
-> 2. **永久保留 `PA6/PA7` 由 STM32 控制 `TB6612FNG` 的 `STBY`**，确保看门狗/HardFault/50 ms 超时时 `Runtime_DisableDrive()` 能硬件级切断全部电机输出，切勿将 `STBY` 焊死在 `3.3 V`；
-> 3. **驱动与满充电流匹配**：若选用主力 `7.4 V MG310 (1:20)` 电机配 `2S` 动力锂电（满充 `8.4 V` 堵转电流约 `1.7 ~ 2.27 A`，超单通道 `TB6612` 的 `1.2 A` 连续额定值），标准接法是用 **4 块原装 `TB6612FNG` 每块 `A+B` 双通道硬并联（单轮连续 `2.4 A` / 峰值 `6.4 A`，左两块 `STBY` 接 `PA6`、右两块接 `PA7`）**；若只装 2 块 `TB6612` 不并联，则须改配 `6V 1:50 N20` 电机并加 `XL4015 5A` 稳压 `6.0 V` 供 `VM`。电机 `VM`、核心板逻辑 `5 V` 与视觉/舵机外设 `5 V` 分域供电，调试新接线前先架空车轮！
+> **分层硬件采购清单（必买 / 推荐 / 可选）**：见 **[docs/PURCHASE-CHECKLIST.md](PURCHASE-CHECKLIST.md)**。
+>
+> **串口调试、架空点动与 Trace CSV 诊断工具**：见 **[docs/DIAGNOSTICS-AND-REPLAY.md](DIAGNOSTICS-AND-REPLAY.md)**。
+>
+> **状态说明**：本手册所有软件配置已通过主机回归测试与 ARMCC 5 隔离编译验证；**实体小车烧录、接线与赛道运行均尚未实跑（Not Verified）**。文中所有机械安装尺寸均为 **`[建议值 / 未经实物验证]`**。
 
 ---
 
-## 一、三表分级硬件与软件模块速查表
+## 一、系统硬件连接框图（面向当前 2S 7.4 V + 4×N20 6 V 主路径）
 
-| 采购分表 | 核心硬件配置（型号规格详见 `PURCHASE-CHECKLIST.md`） | 对应工程模块与组合示例 |
-| --- | --- | --- |
-| **表 1｜一台车首购** | • **动力**：同批次 `MG310 (7.4V 1:20 13线)` ×4 + 原装 `TB6612FNG` ×4（单板双通道硬并联 `2.4A`/轮）+ `2S 2200mAh 20C` 锂电 ×1 + 平衡充 + 逻辑域 `5V 3A` DC-DC ×1 + `1000uF` 电容/开关保险丝<br>• **传感与调参**：复用现车 `HJ-XJ7`（`3.3V`）+ `MPU6050` ×1 + `DFRobot URM09 (SEN0304 I2C)` ×1 + `HC-05` 蓝牙 ×1 + `CP2102` USB-TTL ×1 + 蜂鸣器/LED/光电开关各 1 + 扩展底板线材 | `GraySensor` + `Line7` + `Tracker` + `Marker` + `Turn` + `EncoderIO` + `Odom` + `WheelPI` + `Travel` + `SpeedTrack` + `SoftBus` + `Mpu6050` + `Gyro` + `Heading` + `GyroCruise` + `Urm09` + `RangeGate` + `SafetyArbiter` + `SerialIO` + `CmdTune` + `SignalIO` + `SwitchIn` + `RouteRunner` + `BlindTravelRunner` |
-| **表 2｜备件和双车** | 同批次第 5 套 `MG310` + 备用 `TB6612` ×2 + 轮换第 2 组 `2S` 电池 + 低零漂维特 `JY61P` ×1 + 备用 `MPU6050` ×1 + 备用 `HJ-XJ7` & `C8T6` 核心板 + 双车第 2 套 `HC-05` & `URM09` | `WitImu`（低零漂多圈盲走升级）、`SerialLink`（双车主从蓝牙配对通信）、`RangeGate`（后车防撞跟车） |
-| **表 3｜视觉扩展** | `OpenMV4 H7 / H7 Plus`（或 `K210 / MaixCam`）×1 + 俯仰支架 + `5V` 漫射补光灯 + 外设域独立 `5V 3A` DC-DC ×1 + 按瞄准题选配 `MG90S` 金属齿舵机 ×2 | `SerialIO` / `VisionRx` + `Vision`（`0xAA 0x55` 8 字节视觉帧解包）+ `SerialLink` + `ServoIO` + `Servo` |
+```text
++----------------------------------+
+| 2S 7.4V 成品保护型锂电池组       |
+| (满电 8.4V，自带保护板 + 平衡充) |
++----------------+-----------------+
+                 |  总开关 (≥10A) + 保险丝
+                 +-----------------------------------+------------------------------+
+                 |                                   |                              | (可选,默认不焊)
+                 v                                   v                              v
+  +------------------------------+    +------------------------------+   +----------------------+
+  | 6V 电机稳压模块 (持续 ≥4A)   |    | 5V DC-DC 逻辑稳压模块        |   | R_top = 20kΩ (1%)    |
+  | 并联 1000uF/25V + 0.1uF 去耦 |    | (供逻辑域，与电机VM分域)     |   | + R_bot = 10kΩ (1%)  |
+  +--------------+---------------+    +--------------+---------------+   | + 0.1uF 对GND滤波    |
+                 | VM = 6.0V                         | 5.0V              +----------+-----------+
+                 v                                   v                              | (≤2.80V)
+  +------------------------------+    +------------------------------+              |
+  | 2× TB6612FNG 双路电机驱动    |    | STM32F103C8T6 最小系统板     |<-------------+ PB0/ADC1_IN8
+  | (每路驱动1个N20 6V 1:50电机) |<---+ PWM: PA2/PA3/PA8/PA11        |
+  |   STBY_1 ← PA6 (+10kΩ下拉!)  |    | DIR: PA4/5, PB3/4, PB8/9,    |
+  |   STBY_2 ← PA7 (+10kΩ下拉!)  |    |      PB12/13                 |
+  +--------------+---------------+    | 板载 3.3V 稳压输出:          |
+                 |                    +--+---------+---------+-------+
+                 v                       |         |         |
+  4× N20 6V 1:50 AB 编码器电机           v         v         v
+  (A左前/B右前/C左后/D右后)        HJ-XJ7 七路   0.96"     CP2102 3.3V
+  *基础车暂不接编码器时为开环PWM   数字灰度      OLED      USB-TTL 串口
+  *预留 A相→PA0/PA1 (EXTI)         (强制3.3V!)  PB6/PB7   PA9(TX)→RXD
+   B相→PB0/PB1 (AB正交模式)        1~6:见下表   I2C       PA10(RX)←TXD
+                                   7:PB1(默认)            (禁接5V防倒灌!)
+                                   7:PA10(旧车兼容宏)
+
+  全车电源地（电池负极 / 6V稳压GND / 5V稳压GND / TB6612 GND / STM32 GND / 灰度GND / OLED GND / USB-TTL GND）
+  必须在电源汇流处做可靠星型共地！
+```
+
+> **电气安全红线（必读）**：
+> 1. 所有接入 STM32 GPIO 的信号必须为 **`3.3 V` 逻辑电平** 且与 STM32 **可靠共地**。`PC13/PC14/PC15` 与 `PB1` 均非 5 V 容忍，`HJ-XJ7` **必须接 `3.3 V` 供电**。
+> 2. **绝不可将 `TB6612FNG` 的 `STBY` 焊死在 `3.3 V`**。必须保留 `PA6/PA7` 由 MCU 控制关断，并且**必须在硬件上为 `PA6` 和 `PA7` 各外接一只 `10 kΩ` 下拉电阻到 `GND`**（见第三节）。
+> 3. **电池供电时，禁止将 `CP2102` USB-TTL 的 `5V` 或 `3.3V` 电源脚接到核心板**，只接 `TXD / RXD / GND` 三根线，防止电脑 USB 与电池稳压互相倒灌。
+> 4. **电机驱动与满电电流校核**：
+>    - **当前 N20 主路径（2×TB6612）**：`N20 6V 1:50` 在恒压 `6.0 V` 下典型堵转电流低于 TB6612 单路 `1.2 A` 连续额定值（下单仍需核对具体商家实测堵转参数）；必须使用 **持续输出能力 ≥ 4 A 的 6 V 稳压模块**，不可用 2S 满电 `8.4 V` 直驱 6 V N20 电机。
+>    - **高功率电赛备选路径（4×TB6612 并联）**：若改用 `MG310 (7.4 V 1:20)` 直配 2S 满电 `8.4 V`，堵转约 `1.7~2.3 A`/轮，需用 **4 块原装 `TB6612FNG` 每块 `A+B` 双通道硬并联（`2.4 A`/轮）**，详见 [PURCHASE-CHECKLIST.md](PURCHASE-CHECKLIST.md)。
 
 ---
 
-## 二、STM32F103C8T6 完整引脚总表、共存边界与互斥矩阵
+## 二、STM32F103C8T6 完整引脚映射表与 `PA10` 冲突处理
 
-### 1. 原车永久保留引脚（含 STBY 故障关断，所有扩展配置均不侵占）
+### 1. v0.3 默认配置引脚总表（`XC_ENABLE_SERIAL_CONSOLE=1`, `XC_COEXIST_ENCODER_UART=1`）
 
-| 功能 | STM32 引脚 | 说明 |
-| --- | --- | --- |
-| 左前电机 A（PWM / IN1 / IN2） | `PA2` / `PA4` / `PA5` | `TIM2_CH3`，严禁将 `PA2` 用作 LED（并联驱动板 #1 的 `PWMA+B` / `AIN1+BIN1` / `AIN2+BIN2`） |
-| 右前电机 B（PWM / IN1 / IN2） | `PA8` / `PB3` / `PB4` | `TIM1_CH1`；`PB3/PB4` 已释放 JTAG（并联驱动板 #2） |
-| 左后电机 C（PWM / IN1 / IN2） | `PA3` / `PB8` / `PB9` | `TIM2_CH4`（并联驱动板 #3） |
-| 右后电机 D（PWM / IN1 / IN2） | `PA11` / `PB12` / `PB13` | `TIM1_CH4`（并联驱动板 #4） |
-| **电机驱动 STBY 硬件关断** | **`PA6`、`PA7`** | **永久保留给 `Motor` 使能与 `Runtime_DisableDrive()` 硬件故障关断** |
-| OLED 屏幕（SCL / SDA） | `PB6` / `PB7` | 软件 I2C，独立于传感器总线 |
-| 按键 K1 / K2 | `PB5`（高有效） / `PB10`（低有效） | 配合 `Buttons`、`TaskSelect` 选关菜单与 `BenchDiag` 架空诊断 |
-| 七路灰度 1~6（右 0 → 左 5） | `PB11`、`PC15`、`PC14`、`PC13`、`PA12`、`PA15` | `PC13~15` 非 5V 容忍，必须使用 `3.3 V` 逻辑 |
-| 七路灰度 7（最左 6，默认） | `PA10` | 启用 `USART1` 时自动重映射到无冲突空闲脚（见下表） |
-| SWD 下载调试 | `PA13`（SWDIO）/ `PA14`（SWCLK） | 永久保留，不复用 |
+本配置**一次性解决 `USART1_RX (PA10)` 与第 7 路灰度传感器 `PA10` 的硬件冲突**，同时完整保留 `PA0/PA1` 给编码器、`PB0` 给可选电池 ADC（或单脚声光）：
 
-### 2. `Examples/MainLoopTemplate.c` 实测链接通过的「单相编码器 + 串口调参」共存引脚表与两处边界
-
-48 脚 `STM32F103C8T6` 除去原车保留脚后共有 **7 个空闲脚（`PA0, PA1, PA9, PB0, PB1, PB14, PB15`）**。
-`tests/check-arm.ps1` 已用 **`-DXC_USART1_FULL_DUPLEX=1 -DXC_COEXIST_ENCODER_UART=1 -DXC_TEMPLATE_AS_MAIN=1`** 将完整模板实编并 `armlink` 链接为 `Build/template-link/MainLoopTemplate.axf`：
-
-| 功能模块 | 实际引脚 | 共存工作方式与使用边界 |
-| --- | --- | --- |
-| 四轮电机 + **`STBY` 硬件关断** | `PA2/3/4/5/8/11`、`PB3/4/8/9/12/13`、**`PA6/PA7`** | 完整保留四路独立 PWM 与硬件故障断电能力 |
-| **左右单相编码器 `EncoderIO`（模式 0）** | **`PA0`（左 A 相, `EXTI0`）、`PA1`（右 A 相, `EXTI1`）** | **边界 ①**：单相脉冲靠 `Odom_UpdateWithDir` 结合电机输出指令推断正反方向，适合常规巡航与单向定距；练 `2017 L` 频繁前进/倒车泊车题时，请切为 `-DXC_USART1_RX=1 -DENCODER_IO_MODE=2`（B 相接 `PB0/PB1`，硬件四象限判向） |
-| **全双工串口 `SerialIO`（`USART1`）** | **`PA9`（TX）、`PA10`（RX）** | **边界 ②**：蓝牙调参与视觉板共用此串口（4P 插座换插）。默认模板在 `SerialIO_Pop` 喂给 `CmdTune_Push` 调参协议；**换插 OpenMV/K210 时必须把接收循环切为 `Vision_PushByte`（接 `JY61P` 则切为 `WitImu_PushByte`）** |
-| **七路灰度（探头 1~6 + 重映射探头 7）** | `PB11`、`PC15`、`PC14`、`PC13`、`PA12`、`PA15` + **`PB1`** | 开启 `XC_COEXIST_ENCODER_UART=1` 后，最左探头 7 自动迁至 `PB1`，释放 `PA0` 给左轮编码器 |
-| **单脚同步声光提示 `SignalIO`** | **`PB0`**（蜂鸣器控制端，可并联限流指示灯） | 开启 `XC_COEXIST_ENCODER_UART=1` 后，`SIGNAL_USE_LED_PIN` 自动置 `0`，绝不触碰 `PB1` |
-| **软件 I2C `SoftBus`（陀螺仪 + 超声波）** | **`PB14`（SCL）、`PB15`（SDA）** | 同时并联 **`MPU6050 (0x68)`** 与 **`URM09 (0x11)`** |
-
-### 3. 各扩展外设单独选配与互斥矩阵（`BoardPins.h` 编译期自动校验）
-
-| 扩展模块 / 模式 | 占用引脚 | 所需宏 / 配置 | 共存与互斥边界 |
+| 功能 | STM32 引脚 | 方向 / 电气特性 | 备注 |
 | --- | --- | --- | --- |
-| **`SoftBus`（MPU6050 + URM09）** | `PB14`（SCL）、`PB15`（SDA） | 无特殊宏 | **零冲突**，可与下方任意一种合法配置同时启用 |
-| **共存模式：`SerialIO` + `EncoderIO(单相)` + `SignalIO(单脚)`** | `PA9/10`(串口) + `PA0/1`(编码器) + `PB0`(声光) + `PB1`(灰度7) | `-DXC_USART1_FULL_DUPLEX=1`<br>`-DXC_COEXIST_ENCODER_UART=1` | **主力推荐共存组合**；`PB1` 已给灰度探头 7，不可同时开 `PB0/1` 双舵机或 AB 双相 B 相 |
-| **仅 `SerialIO`（不接编码器，留双脚声光）** | `PA9/10`(串口) + `PA0`(灰度7) + `PB0/1`(蜂鸣器+独立LED) | 仅定义 `-DXC_USART1_FULL_DUPLEX=1` | `PA0` 给灰度探头 7，剩余 `PA1` 可直接挂 `SwitchIO` 药盘开关 |
-| **`VisionRx`（仅单向收串口 RX）** | `PA10`(RX) + `PA9`(灰度7) | `-DXC_USART1_RX=1` | **省出 `PA0/1` 与 `PB0/1` 全部 4 个脚**：可配 **AB 双相正交编码器（`PA0/1+PB0/1`）**，或 **单相编码器（`PA0/1`）+ 双路云台舵机（`PB0/1`）** |
-| **`EncoderIO` 模式 1 / 2（AB 双相 1x/2x）** | `PA0/1`（左右 A 相）+ `PB0/1`（左右 B 相） | `ENCODER_IO_MODE=1` 或 `2` | 保留 `PA6/PA7` STBY；与占用 `PB0/PB1` 的 `SignalIO`、`ServoIO` 及共存探头 7（`PB1`）互斥，串口改用单向 `VisionRx` 或不用串口 |
-| **`ServoIO`（TIM3 双路 50 Hz 舵机）** | `PB0`（CH3）、`PB1`（CH4） | `SERVO_IO_PIN_GROUP=0`（默认） | 保留 `PA6/PA7` STBY；与 `PB0/PB1` 的 `SignalIO`、AB 双相 B 相及共存探头 7（`PB1`）互斥 |
-| **`SwitchIO`（外部装卸开关）** | 默认 `PA1`（可在 `SwitchIO.h` 改任意空闲脚） | 改 `SWITCH_IO_*` 宏 | 默认 `PA1` 与 `EncoderIO` 右轮 A 相互斥 |
+| 左前电机 A：PWM / IN1 / IN2 | `PA2` / `PA4` / `PA5` | `TIM2_CH3` / 推挽 | 10 kHz PWM (`ARR=99, PSC=71`) |
+| 右前电机 B：PWM / IN1 / IN2 | `PA8` / `PB3` / `PB4` | `TIM1_CH1` / 推挽 | `PB3/PB4` 已释放 JTAG，保留 SWD |
+| 左后电机 C：PWM / IN1 / IN2 | `PA3` / `PB8` / `PB9` | `TIM2_CH4` / 推挽 | 仅四路模式启用（`XC_TB6612_SINGLE_2CH=0`） |
+| 右后电机 D：PWM / IN1 / IN2 | `PA11` / `PB12` / `PB13` | `TIM1_CH4` / 推挽 | 仅四路模式启用 |
+| **TB6612 使能 / 故障关断 `STBY`** | **`PA6` / `PA7`** | 推挽 + **外接 10 kΩ 下拉** | `PA6` 控左驱动，`PA7` 控右驱动；空闲/故障拉低 |
+| 0.96" OLED：SCL / SDA | `PB6` / `PB7` | 软件 I2C 开漏 | 每次主循环最多刷 1 字符，不阻塞 10 ms 周期 |
+| 按键 K1 / K2 | `PB5` / `PB10` | K1 下拉(高有效) / K2 上拉(低有效) | 双键短按立即急停并拉低 `STBY` |
+| 七路灰度 1~6（物理右 0 → 左 5） | `PB11`, `PC15`, `PC14`, `PC13`, `PA12`, `PA15` | 内部上拉输入 | **必须 3.3 V 逻辑**（`PC13~15` 非 5 V 容忍） |
+| **七路灰度 7（最左 6，v0.3 默认）** | **`PB1`** | 内部上拉输入 | 由原 `PA10` 迁入，**3.3 V 逻辑**，与串口/编码器零冲突 |
+| **全双工串口 `USART1`：TX / RX** | **`PA9` / `PA10`** | 3.3 V TTL (`115200 8N1`) | 接 `CP2102` 或 `HC-05`；支持 `CmdTune`、`BenchDiag`、`TRACE` CSV |
+| 预留编码器 A 相（左 / 右） | `PA0` / `PA1` | `EXTI0` / `EXTI1` 上拉输入 | `EncoderIO` 默认模式 0，与当前默认串口完全不冲突 |
+| 预留电池 ADC（可选，默认关） | `PB0` | `ADC1_IN8` 模拟输入 | 仅 `-DXC_ENABLE_BATTERY_ADC=1` 启用（默认 0 零开销） |
+| 预留扩展 I2C `SoftBus`：SCL / SDA | `PB14` / `PB15` | 软件 I2C 开漏 | 后续挂载 `MPU6050 (0x68)` + `URM09 (0x11)` |
+| SWD 下载调试：SWDIO / SWCLK | `PA13` / `PA14` | 永久保留 | 严禁复用 |
 
----
+### 2. `PA10` 冲突处理方案与旧版硬件兼容宏
 
-## 三、全局 NVIC 中断优先级分配表（移植必核对）
+经过核查，`PB1` 与 `PA0` 在 48 脚 `STM32F103C8T6` 均为空闲可用脚（不占用 `TIM1/TIM2` 电机 PWM、`STBY`、OLED、按键或 SWD），优先级与取舍如下：
 
-**铁律**：全局中断分组 `NVIC_PriorityGroupConfig(NVIC_PriorityGroup_2)` **只在板级入口（`User/main.c` 的 `main()` 或 `Examples/MainLoopTemplate.c` 最开头）统一调用一次**；任何外设驱动（`EncoderIO`、`SerialIO`、`VisionRx`）内部**绝不改写全局分组**，只设置自身通道优先级！
-
-| 中断源 / 异常 | 抢占优先级 | 子优先级 | 设置位置 | 职责与调度说明 |
+| 配置模式 | 编译宏 | 第 7 路灰度引脚 | `USART1` 串口 | 适用场景 |
 | --- | --- | --- | --- | --- |
-| `HardFault / MemManage / BusFault / UsageFault` | 硬件最高（不可屏蔽） | — | `User/stm32f10x_it.c` | 立刻调用 `Runtime_DisableDrive()` 拉低 `PA6/PA7` 切断电机 |
-| **`SysTick_IRQn`** | **0（最高可屏蔽）** | **0** | `System/Delay.c`（`Delay_Init`） | 1 ms 时钟 `Delay_Tick()` + 50 ms 超时停机监控 `Runtime_Tick()`，优先于全部外设中断 |
-| **`EXTI0_IRQn` / `EXTI1_IRQn`** | **1** | **0 / 1** | `Ports/F103/EncoderIO.c` | 左右轮编码器脉冲计数，可抢占串口接收防高速丢脉冲 |
-| **`USART1_IRQn`** | **2** | **0** | `Ports/F103/SerialIO.c` / `VisionRx.c` | 串口收字节并打毫秒时间戳入环形队列 |
+| **v0.3 默认（推荐）** | 默认（无需加宏） | **`PB1`** | **`PA9/PA10` 全双工** | 保留 `PA0/PA1` 给编码器、`PB0` 给可选 ADC，五大能力共存 |
+| **旧版硬件兼容** | `-DXC_LEGACY_PA10_GRAY7=1` | **`PA10`**（原车不变） | **自动关闭** | 旧接线不改线直接编跑，保留按键版 `BenchDiag` 与安全关断 |
+| **无编码器备选** | `-DXC_USART1_FULL_DUPLEX=1 -DXC_COEXIST_ENCODER_UART=0` | **`PA0`** | **`PA9/PA10` 全双工** | 不用编码器、想保留 `PB0/PB1` 双脚独立蜂鸣器与 LED 时使用 |
+| **仅单向收串口** | `-DXC_ENABLE_SERIAL_CONSOLE=0 -DXC_USART1_RX=1` | **`PA9`** | 仅 **`PA10` RX** | 需 `PA0/PA1+PB0/PB1` 跑 AB 双相正交编码器且仅单向收视觉/IMU |
+
+### 3. 编译期引脚冲突防呆保护（`Ports/F103/BoardPins.h`）
+
+`Hardware/GraySensor.h` 会自动 `#include "BoardPins.h"`，在编译期直接以 `#error` 拦截错误组合（已纳入 `tests/run.ps1` 的 7 项负例测试与 ARMCC 5 实测）：
+
+- `XC_LEGACY_PA10_GRAY7=1` 与 `XC_ENABLE_SERIAL_CONSOLE=1` 或 `XC_USART1_RX=1` 同开 → **编译报错（PA10 冲突）**
+- `XC_USART1_FULL_DUPLEX=1` 与 `XC_USART1_RX=1` 同开 → **编译报错（互斥）**
+- 未开 `XC_COEXIST_ENCODER_UART=1` 且灰度 7 落回 `PA0` 时开启编码器 → **编译报错（PA0 冲突）**
+- `XC_COEXIST_ENCODER_UART=1` 与 AB 双相编码器（`PB1`）或双舵机（`PB1`）同开 → **编译报错（PB1 冲突）**
+- `BatteryAdc` 默认 `PB0` 与 `SignalIO`/`ServoIO`/`EncoderAB` 同开 → **编译报错（PB0 冲突）**
+- `BatteryAdc` 选 `PB1` 与 `XC_COEXIST_ENCODER_UART=1`（灰度 7 在 `PB1`）同开 → **编译报错（PB1 冲突）**
+- `BatteryAdc` 选 `PA0` / `PA1` 与 `EncoderIO` 或 `PA0` 灰度 7 冲突 → **编译报错**
 
 ---
 
-## 四、新硬件到手 5 分钟实车标定速查卡
+## 三、TB6612FNG 与电机接线图及 `STBY` 上电硬件安全保护
 
-新买的编码器电机、陀螺仪、超声波装上车后，按这 4 步标定并把实测数填入对应模块宏即可开跑（以下均需实车最终验证）：
+### 1. 2×TB6612FNG 标准四轮接线（N20 6 V 路径）
 
-### 第 1 步：标定编码器正反方向与每米脉冲数 `ppm`（1 分钟）
-1. 烧录调用 `EncoderIO_Init()` + OLED 显示计数器的测试循环（电机断电）。
-2. 用手推着小车沿直尺**笔直向前推恰好 1.00 米**（AB 双相模式下再往回推验证反转递减）：
-   - AB 双相模式下若向前推时某侧读数为负，把 `EncoderIO.h` 中对应的 `ENCODER_LEFT_INVERT` 或 `ENCODER_RIGHT_INVERT` 改成 `1`；
-   - 记录左右两侧的绝对脉冲数（例如 `MG310` `1:20` `13线` 单相上升沿配 `65 mm` 轮理论约 `1273` 脉冲/米，以实推读数为准），替换 `Odom_Init` / `Odom_InitSigned` 里的 `ppm`！（若切到 `AB_2X` 模式，`ppm` 为单相/`AB_1X` 的 2 倍，左右同倍率。）
+```text
+  6V 稳压输出 ----+---> TB6612 #1 VM    (左侧电机 A + C)
+                  +---> TB6612 #2 VM    (右侧电机 B + D)
+  STM32 3.3V -----+---> TB6612 #1/#2 VCC (逻辑供电，勿接5V或6V!)
+  星型共地 -------+---> TB6612 #1/#2 GND
 
-### 第 2 步：测轮速前馈系数 `feedforward`（1 分钟）
-1. 在平整赛道上以固定 `50%` PWM 直线跑 2 秒，读取稳定后的 `enc.signed_mm_s`（假设为 `625 mm/s`）。
-2. 计算前馈：`feedforward = 50.0f / 625.0f = 0.08f`，填入 `WHEEL_CONFIG_DEFAULT`。
-3. 微调 `kp`（`0.03 -> 0.08`）和 `ki`（`0.10 -> 0.25`），使设定 `400 mm/s` 时实测紧贴目标且无抖动。
+  TB6612 #1 (左侧):                    TB6612 #2 (右侧):
+    PWMA ← PA2 (TIM2_CH3)                PWMA ← PA8 (TIM1_CH1)
+    AIN1 ← PA4, AIN2 ← PA5               AIN1 ← PB3, AIN2 ← PB4
+    AO1/AO2 → 左前轮电机 A               AO1/AO2 → 右前轮电机 B
+    PWMB ← PA3 (TIM2_CH4)                PWMB ← PA11 (TIM1_CH4)
+    BIN1 ← PB8, BIN2 ← PB9               BIN1 ← PB12, BIN2 ← PB13
+    BO1/BO2 → 左后轮电机 C               BO1/BO2 → 右后轮电机 D
+    STBY ← PA6 ---[ 10kΩ ]--- GND        STBY ← PA7 ---[ 10kΩ ]--- GND
+```
 
-### 第 3 步：核对陀螺仪安装方向与零漂（1 分钟）
-1. 静置等待 `Gyro` 校准 1 秒进入 `GYRO_READY`（维特 `WitImu` 上电收到首帧即就绪）。
-2. 观察 `total_yaw_deg` 静置 10 秒，正常漂移应小于 `0.5°`。
-3. **逆时针（车头向左）转动小车 90°**：读数应变为 **`+90°`**；若为 `-90°`，在传入 `dps`（或 `WitImu` 角度符号）前取反。
+> 若使用 4×TB6612FNG 硬并联（MG310 7.4 V 路径）：每块板短接 `PWMA=PWMB`、`AIN1=BIN1`、`AIN2=BIN2`、`AO1=BO1 -> M+`、`AO2=BO2 -> M-`，左侧两块 `STBY` 并接 `PA6`（配一只 10 kΩ 下拉到 GND），右侧两块 `STBY` 并接 `PA7`（配一只 10 kΩ 下拉到 GND）。
 
-### 第 4 步：整定四轮原地差速转弯与超声波刹车距离（2 分钟）
-1. 单独测试 `Turn_Start(&turn, &cfg, +1, now)`（默认 `TURN_CONFIG_90_SKID`：`duty = 55, inner_duty = -50`）：拧不动则同增 `duty / |inner_duty|`，冲过头则降 `duty` 或增大 `settle_ms`；配陀螺仪时换用 `Turn_UpdateWithGyro(..., turned_deg, 60.0f, &l, &r)`。
-2. 超声波实车刹车距离标定：默认 `median3 = 1` 在 URM09 60 ms 采样周期下最多引入 **1 个采样周期（60 ms）** 刹车延迟；按实车巡航速度留足 `stop_mm` 制动余量（例如 `0.5 m/s` 车速 60 ms 采样延迟约 30 mm 加上机械滑行距离，建议起调 `stop_mm >= 180 ~ 220 mm`）。
+### 2. 上电、复位与运行时电机安全边界（必读）
+
+- **软件已做的保护（v0.3 加固）**：
+  - `main()` 最先调用 `Motor_Init()`：先拉低 `PA6/PA7`、配置 PWM=0、调用 `Motor_BrakeAll()`，且**初始化完成后继续保持 `STBY` 为低电平（禁用驱动）**，严禁上电自动行驶。
+  - 仅在收到明确的用户启动操作（按键发车、按键/串口进入 `BenchDiag` 后点动、串口 `GO`）且无锁存故障时，才调用 `Motor_EnableStandby()` 拉高 `STBY`。
+  - 急停（双键 / `STOP`）、丢线超时停车、宽黑/分叉超时、`BenchDiag` 点动超时或通信超时、控制周期超 50 ms 死线、看门狗复位（`IWDG/WWDG`）及 `HardFault` 均会立即调用 `Motor_BrakeAll()` / `Runtime_DisableDrive()` 并拉低 `PA6/PA7`。
+- **软件无法替代的硬件窗口（必须外接下拉电阻）**：
+  - MCU 刚上电、按住 `NRST` 复位按钮、或刚发生看门狗复位到 `Motor_Init()` 执行前的毫秒级窗口内，`PA6/PA7` 处于**高阻浮空态**。若不外接 `10 kΩ` 下拉电阻至 `GND`，浮空 `STBY` 可能被干扰感应成高电平导致电机瞬间误动。
+- **重要概念区分**：
+  - **`PID_Compute()` 返回 `0.0f` 或清空 PID 历史状态仅表示“转向修正量为 0”，绝对不等同于电机已关断！** 真正的电机停转与断驱只能依靠 `Motor_BrakeAll()` 与拉低 `STBY`（`PA6/PA7`）。
+
+---
+
+## 四、七路灰度传感器 (`HJ-XJ7`) 与 `CP2102` USB-TTL 接线图
+
+### 1. HJ-XJ7 七路数字灰度传感器接线（强制 3.3 V）
+
+```text
+  STM32 3.3V --------> HJ-XJ7 VCC   (禁止接 5V！保护 PC13~15 与 PB1)
+  STM32 GND  --------> HJ-XJ7 GND
+  车头俯视物理顺序（从右到左：1 最右 → 7 最左）：
+    OUT1 (最右, bit0) → PB11
+    OUT2       (bit1) → PC15
+    OUT3       (bit2) → PC14
+    OUT4 (正中, bit3) → PC13
+    OUT5       (bit4) → PA12
+    OUT6       (bit5) → PA15
+    OUT7 (最左, bit6) → PB1  (v0.3 默认；仅旧版兼容宏切回 PA10)
+```
+
+> 默认 `GRAY_SENSOR_BLACK_LEVEL=1`（踩黑线输出高电平 1，白底输出 0）。若实测相反，在 `Hardware/TrackConfig.h` 改为 `0`。
+
+### 2. CP2102 3.3 V USB-TTL 模块接线（注意交叉与禁接 5V）
+
+```text
+  CP2102 (确认跳线帽拨在 3.3V 电平！)      STM32F103C8T6
+  +--------------------------------+      +--------------+
+  | TXD (3.3V 输出)  --------------+----->| PA10 (RX)    |
+  | RXD (3.3V 输入)  <-------------+------| PA9  (TX)    |
+  | GND              --------------+----->| GND          |
+  | 5V / 3V3         (悬空不接!!)  |      |              |
+  +--------------------------------+      +--------------+
+```
+
+> 串口参数固定：**`115200 bps, 8N1, 无流控`**，指令行尾支持 `\n` 或 `\r\n`。
+
+---
+
+## 五、电源供电、去耦与星型共地说明
+
+1. **分域稳压**：电池正极经 `≥10 A` 总开关与保险丝后，并联分给两路独立 DC-DC：
+   - **动力域**：`6 V (≥4 A)` 降压模块专供 `TB6612 VM`，模块输出端与驱动板 `VM-GND` 附近并联 **`1000 μF / 25 V` 电解电容**（吸收起步与刹车反电动势浪涌）+ **`0.1 μF (104)` 陶瓷电容**（滤除 PWM 高频尖峰）。
+   - **逻辑域**：`5 V` DC-DC 降压模块专供 `STM32` 核心板 `5V` 引脚，再由核心板板载 `3.3 V` LDO 供 `HJ-XJ7`、`OLED` 及 `TB6612 VCC`。
+2. **禁止直供**：切勿从 `STM32` 核心板 `3.3 V` 或 `USB-TTL` 取电驱动电机。
+3. **星型共地**：所有功率回路地线（电池负极、稳压板地、TB6612 `PGND`）用较粗短线集中接到一点，再由该点引出一根逻辑地线至核心板 `GND`，减少电机大电流地弹干扰灰度传感器与单片机复位。
+
+---
+
+## 六、灰度传感器安装位置与机械尺寸建议 `[建议值 / 未经实物验证]`
+
+以下参数均为常见 7 路数字灰度四轮底盘的工程经验建议值，**尚未在本项目实体小车上完成实物测量验证**，装车后须结合实际赛道与传感器电位器微调：
+
+| 机械安装项 | 建议范围 | 标注状态 | 调校说明 |
+| --- | --- | --- | --- |
+| 探头底面离地高度 | `8 ~ 15 mm` | `[建议值 / 未经实物验证]` | 过高易受环境光干扰，过低易擦地；调到黑线/白底对比度最清晰位置 |
+| 探头中心到驱动轴前瞻距离 | `60 ~ 90 mm` | `[建议值 / 未经实物验证]` | 越靠前弯道响应越早但急弯甩尾越易扫丢线 |
+| 横向居中对准误差 | `≤ ±2 mm` | `[建议值 / 未经实物验证]` | 用第 4 路（`PC13`）对准底盘纵向中轴线 |
+| 赛道黑胶带宽度 | `20 mm` 哑光黑 | `[用户已购 / 推荐]` | 避免使用反光亮面黑胶带（易在日光灯下误判为白底） |
+
+---
+
+## 七、电池电压监测 ADC 分压方案（面向 2S 7.4 V / 满电 8.4 V，可选）
+
+对应驱动源码：[Ports/F103/BatteryAdc.h](../Ports/F103/BatteryAdc.h) / [BatteryAdc.c](../Ports/F103/BatteryAdc.c)。**默认关闭（`XC_ENABLE_BATTERY_ADC=0`）**，未焊接分压电阻时零资源占用、`Trace` 的 `vbat_mv` 列填 `0`，不影响编译与使用。
+
+### 1. 分压电路与器件选型
+
+```text
+  电池正极 (VBAT+, 2S满电 8.4V)
+        |
+     [ R_top = 20 kΩ (1%) ]
+        |
+        +----+---------> STM32 PB0 (ADC1_IN8, 0 ~ 3.3 V 输入上限!)
+        |    |
+  [R_bot]  [ C_f = 0.1 uF (104) ]
+  10kΩ(1%)   |
+        |    |
+       GND  GND
+```
+
+### 2. 参数核算（`STM32F103` ADC 输入限制 `0 ~ 3.3 V`）
+
+- **分压系数**：$(R_{\text{top}} + R_{\text{bot}}) / R_{\text{bot}} = (20 + 10) / 10 = 3.000$
+- **满电节点电压**：$8.40\text{ V} / 3.000 = 2.80\text{ V} < 3.30\text{ V}$（留有 `15%` 耐压余量；`3.30 V` 满量程对应 `9.90 V`）
+- **静态漏电流**：$8.40\text{ V} / 30\text{ k}\Omega = 0.28\text{ mA}$
+- **等效源阻**：$20\text{ k}\Omega \parallel 10\text{ k}\Omega = 6.67\text{ k}\Omega < 10\text{ k}\Omega$，配合 `ADC1` `12 MHz` 时钟与 `239.5` 周期采样时间，保证采样保持电容充分充电。
+- **采样滤波**：每 `100 ms` 采样一次，经 `1/8` 权重一阶整数平滑滤波（`BATTERY_ADC_FILTER_SHIFT=3`）。
+- **启用方式**：编译增加 `-DXC_ENABLE_BATTERY_ADC=1`（默认选中 `PB0/ADC1_IN8`，若需改脚可设 `BATTERY_ADC_PIN_SEL` 为 `0/1/9`，`BoardPins.h` 自动校验冲突）。
+
+### 3. 万用表标定方法与欠压阈值红线
+
+1. **标定步骤**：用数字万用表实测核心板 `3.3 V` 脚真实电压（例如 `3.28 V`）填入 `BATTERY_ADC_VREF_MV`（如 `3280`）；再实测电池正负极真实电压 `V_meter` 与串口 `?` 返回的 `VBAT=`（单位 mV），设 `BATTERY_ADC_CAL_NUM = V_meter_mV`、`BATTERY_ADC_CAL_DEN = V_adc_mV` 即可消除电阻容差。
+2. **欠压阈值声明**：**`BATTERY_ADC_UNDERVOLT_MV` 默认为 `0`（关闭软件欠压判定）**。本工程**不凭空假定电池安全欠压阈值**；如欲启用告警，请严格查阅所购 `2S 7.4 V` 成品保护型锂电池组及其保护板的规格书自行设定。
+
+---
+
+## 八、编码器扩展与 STM32F103 定时器资源评估
+
+基础车当前默认保持**开环 PWM 占空比控制**，不强行启用速度闭环。未来接上 4×N20 自带 AB 编码器时，资源核查结论如下：
+
+| 定时器 / 现有文件 | 当前占用与约束 | 能否用作硬件编码器模式？ |
+| --- | --- | --- |
+| `TIM1` (`PA8`, `PA11`) | 右侧两轮 10 kHz PWM | **不可复用** |
+| `TIM2` (`PA2`, `PA3`) | 左侧两轮 10 kHz PWM（与 `PA0/PA1` 共用时基） | **不可复用**（无法与 10 kHz PWM 共存） |
+| `TIM3` (`PA6`, `PA7`) | `PA6/PA7` 永久保留给 `TB6612 STBY` | **不可复用** |
+| `TIM4` (`PB6~PB9`) | OLED I2C (`PB6/7`) + 电机 C (`PB8/9`) | **不可复用** |
+| `Hardware/CountSensor.c` | 原教学模板（占 `PB14`，内部违规调用 `NVIC_PriorityGroupConfig`） | **严禁编入主工程**（`build.ps1` 已拦截） |
+| **`Ports/F103/EncoderIO.h/.c`** | `PA0` (`EXTI0`) / `PA1` (`EXTI1`)；AB 双相加 `PB0/PB1` | **官方推荐扩展路径** |
+
+- **平滑升级接口**：已新增 [Modules/SpeedLoopIf.h](../Modules/SpeedLoopIf.h)（`SpeedLoopMode`、`SpeedLoopFeedback`、`SpeedLoopTarget`、`SpeedLoopBackend`），未来接入时复用现成 `Modules/Odom` + `WheelPI` + `SpeedTrack` 即可在不修改上层巡迹与安全状态机的前提下切换为速度闭环。
+
+---
+
+## 九、全局 NVIC 中断优先级分配表
+
+**铁律**：`NVIC_PriorityGroupConfig(NVIC_PriorityGroup_2)` 仅在 `User/main.c` 的 `main()` 开头调用一次。
+
+| 中断源 / 异常 | 抢占优先级 | 子优先级 | 设置位置 | 说明 |
+| --- | --- | --- | --- | --- |
+| `HardFault / MemManage / BusFault / UsageFault` | 硬件最高 | — | `User/stm32f10x_it.c` | 立即调用 `Runtime_DisableDrive()` 拉低 `PA6/PA7` |
+| `SysTick_IRQn` | 0 | 0 | `System/Delay.c` | 1 ms 时钟 + 50 ms 控制周期超时监控 |
+| `EXTI0_IRQn` / `EXTI1_IRQn` | 1 | 0 / 1 | `Ports/F103/EncoderIO.c` | 左右轮编码器计数（启用时） |
+| `USART1_IRQn` | 2 | 0 | `Ports/F103/SerialIO.c` | 非阻塞串口收字节入队 |
+
+---
+
+## 十、首次烧录与实车测试操作手册（安全顺序，全部待实测）
+
+1. **空载调稳压（未接核心板与电机前）**：接通电池，万用表先将 `6 V` 电机稳压调至 **`6.00 V ± 0.10 V`**，将 `5 V` 逻辑稳压调至 **`5.00 V ± 0.10 V`**。
+2. **断电查短路与下拉电阻**：断电用蜂鸣档确认无 `VM/5V/3.3V` 对 `GND` 短路，确认 `PA6/PA7` 已各接 `10 kΩ` 下拉电阻至 `GND`，确认 `HJ-XJ7` 接 `3.3 V`。
+3. **ST-Link V2 烧录**：参考 [EXTERNAL_DEPENDENCIES.md](../EXTERNAL_DEPENDENCIES.md) 在本地恢复外部依赖后编译出 `Build/Project.hex`，**首次强烈建议开启安全低速模式**：`.\build.ps1 -ExtraDefines @('XC_SAFE_DEBUG_MODE=1')`（占空比硬上限 `45%`），通过 SWD 烧录。
+4. **上电静止检查**：打开总开关但不按发车键，观察 OLED 显示 `RESET: POWER`（非 `WATCHDOG`），四轮完全静止无异响；串口助手（`115200 8N1`）发 `?\n` 应返回参数状态且 `FAULT=0`。
+5. **架空车轮核对灰度与单轮正反转（`BenchDiag`）**：把小车**垫高架空**，发 `BENCH ON\n` 进入架空模式：
+   - 用黑胶带扫过 7 路灰度，确认 OLED 第 4 行 `S:` 从右(`0000001`)到左(`1000000`)逐位变化、`E` 从 `-100` 到 `+100`。
+   - 依次发 `BENCH A+ 20\n`、`BENCH B+ 20\n`、`BENCH C+ 20\n`、`BENCH D+ 20\n`、`BENCH L- 20\n`、`BENCH R- 20\n`，核对轮位与正反转（某轮反了改 `Hardware/motor.h` 的 `CORRECT_MOTOR_*_DIR`）。
+   - 验证点动 `1.2 s` 自动停转、通信超时（`1.5 s`）自动停转、以及 `BENCH OFF\n` / 双键急停立即拉低 `STBY` 刹停。
+6. **在线调参安全检查（`CmdTune`）**：停车态发 `KP=0.8\n` 确认返回 `OK KP=0.8000`；发 `KP=NaN\n`、`SPD=120\n` 确认返回 `ERR INVALID` 且原值未变；发 `RESET\n` 确认恢复默认。
+7. **低速地面首跑与 Trace 导出**：放上黑色哑光胶带直道，长按 `K2`（或串口发 `GO\n`）低速起步；跑一段后提起小车触发丢线自动停车，再通过串口发 `TRACE\n` 导出完整 CSV，用浏览器打开 `tools/diagnostics/index.html` 分析误差与左右 PWM，逐步整定 PID。

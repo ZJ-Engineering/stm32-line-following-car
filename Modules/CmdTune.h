@@ -29,24 +29,33 @@ typedef struct {
 typedef enum {
     CMD_TUNE_NONE    = 0, /* 正在接收字符，尚未收到完整一行 */
     CMD_TUNE_PARAM   = 1, /* 成功修改了一个注册参数（查看 last_name / last_value） */
-    CMD_TUNE_STOP    = 2, /* 收到 STOP 急停指令 */
+    CMD_TUNE_STOP    = 2, /* 收到 STOP 急停指令（任何状态均可执行） */
     CMD_TUNE_GO      = 3, /* 收到 GO 远程发车指令 */
     CMD_TUNE_QUERY   = 4, /* 收到 ? 或 LIST 查询指令 */
-    CMD_TUNE_INVALID = 5  /* 指令无法识别、格式错误或数值超出安全范围（原值未改动） */
+    CMD_TUNE_INVALID = 5, /* 指令无法识别、格式错误、含 NaN/Inf 或超出安全范围（原值未改动） */
+    CMD_TUNE_RESET   = 6, /* 收到 RESET 或 DEFAULT 恢复默认参数指令 */
+    CMD_TUNE_TRACE   = 7, /* 收到 TRACE 或 DUMP 停车后串口导出 CSV 指令 */
+    CMD_TUNE_BENCH   = 8, /* 收到 BENCH ... 单轮架空调试指令（子参数见 last_arg） */
+    CMD_TUNE_LOCKED  = 9  /* 运行态禁止在线修改参数/复位/点动（原值未改动） */
 } CmdTuneEvent;
 
 typedef struct {
     const TuneParam *table;
     uint8_t          count;
     char             line[CMD_TUNE_LINE_MAX];
+    char             last_arg[CMD_TUNE_LINE_MAX];
     uint8_t          used;
     uint8_t          overflow;
+    uint8_t          locked;     /* 1=运行态只读锁：仅放行 STOP/?，拒绝改参/RESET/BENCH */
     const char      *last_name;  /* 最近一次成功修改的参数名 */
     float            last_value; /* 最近一次成功修改后的数值 */
 } CmdTune;
 
 /* 初始化在线调参器（table 数组生命周期需覆盖整个运行期，如 static const） */
 void CmdTune_Init(CmdTune *ct, const TuneParam *table, uint8_t count);
+
+/* 设置只读锁定状态（1=车辆行驶中禁止改参，0=停车允许改参） */
+void CmdTune_SetLocked(CmdTune *ct, uint8_t locked);
 
 /* 每收到一个串口字节调用一次（例如从 SerialIO_Pop 取出），返回解析事件 */
 CmdTuneEvent CmdTune_Push(CmdTune *ct, uint8_t byte);

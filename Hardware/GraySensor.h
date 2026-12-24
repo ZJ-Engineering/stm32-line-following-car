@@ -32,14 +32,20 @@
 #define GRAY_SENSOR_6_PIN    GPIO_Pin_15   /* PA15 - 物理位置 6 */
 #define GRAY_SENSOR_6_PORT   GPIOA
 
-#if defined(XC_USART1_FULL_DUPLEX) && XC_USART1_FULL_DUPLEX
+#if defined(XC_LEGACY_PA10_GRAY7) && XC_LEGACY_PA10_GRAY7
+#define GRAY_SENSOR_7_PORT   GPIOA
+#define GRAY_SENSOR_7_PIN    GPIO_Pin_10   /* PA10 - 旧版硬件兼容位置 7（必须关闭 USART1） */
+#define GRAY_SENSOR_7_IS_PA10 1
+#elif defined(XC_USART1_FULL_DUPLEX) && XC_USART1_FULL_DUPLEX
 #ifndef GRAY_SENSOR_7_ALT_PORT
 #if defined(XC_COEXIST_ENCODER_UART) && XC_COEXIST_ENCODER_UART
 #define GRAY_SENSOR_7_ALT_PORT GPIOB
 #define GRAY_SENSOR_7_ALT_PIN  GPIO_Pin_1  /* 编码器(PA0/1) + 全双工串口(PA9/10) 共存时，探头7接 PB1 */
+#define GRAY_SENSOR_7_IS_PB1   1
 #else
 #define GRAY_SENSOR_7_ALT_PORT GPIOA
 #define GRAY_SENSOR_7_ALT_PIN  GPIO_Pin_0  /* 不接编码器时，探头7接 PA0，保留 PB0+PB1 双脚声光 */
+#define GRAY_SENSOR_7_IS_PA0   1
 #endif
 #endif
 #define GRAY_SENSOR_7_PORT   GRAY_SENSOR_7_ALT_PORT
@@ -47,10 +53,14 @@
 #elif defined(XC_USART1_RX) && XC_USART1_RX
 #define GRAY_SENSOR_7_PORT   GPIOA
 #define GRAY_SENSOR_7_PIN    GPIO_Pin_9    /* 仅释放 PA10(RX) 时最左探头改接 PA9 */
+#define GRAY_SENSOR_7_IS_PA9 1
 #else
 #define GRAY_SENSOR_7_PORT   GPIOA
-#define GRAY_SENSOR_7_PIN    GPIO_Pin_10   /* PA10 - 原车默认物理位置 7（最左边） */
+#define GRAY_SENSOR_7_PIN    GPIO_Pin_10   /* PA10 - 未启用串口时的默认位置 7 */
+#define GRAY_SENSOR_7_IS_PA10 1
 #endif
+
+#include "BoardPins.h"
 
 TrackingDiagnostics GraySensor_GetDiagnostics(void);
 
@@ -58,6 +68,9 @@ void GraySensor_Init(void);
 void GraySensor_UpdateAll(void);
 void GraySensor_ResetTracking(void);
 PID_Controller GraySensor_GetPIDState(void);
+uint8_t GraySensor_SetPIDGains(float kp, float ki, float kd);
+void GraySensor_GetPIDGains(float *kp, float *ki, float *kd);
+void GraySensor_ResetPIDDefaults(void);
 uint8_t GraySensor_TrackingStopped(void);
 TrackingStopReason GraySensor_GetStopReason(void);
 void GraySensor_Calibrate(void);

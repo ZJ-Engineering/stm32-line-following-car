@@ -21,13 +21,75 @@
 #define GRAY_FILTER_SAMPLES 3          /* 帧多数表决滤波窗口（奇数 1..15；越大抗噪越强但延迟越大） */
 #endif
 
-/* ---------- 2. 控制周期与基础速度 ---------- */
+/* ---------- 2. 控制周期、基础速度与安全调试模式 ---------- */
 #ifndef TRACK_CONTROL_PERIOD_MS
 #define TRACK_CONTROL_PERIOD_MS 10UL   /* 主控制周期（ms），默认 10 ms（100 Hz） */
 #endif
 
+#ifndef XC_SAFE_DEBUG_MODE
+#define XC_SAFE_DEBUG_MODE 0           /* 1=安全低速调试模式：限制最大循迹/手动占空比，适合首次落地 */
+#endif
+
+#ifndef XC_SAFE_DEBUG_MAX_DUTY
+#define XC_SAFE_DEBUG_MAX_DUTY 45      /* 安全低速调试模式下的最大允许占空比（%） */
+#endif
+
 #ifndef TRACK_DEFAULT_SPEED
-#define TRACK_DEFAULT_SPEED 60         /* 默认基础循迹占空比（30..100）；首次上车建议先调到 45~50 */
+#if XC_SAFE_DEBUG_MODE
+#define TRACK_DEFAULT_SPEED XC_SAFE_DEBUG_MAX_DUTY
+#else
+#define TRACK_DEFAULT_SPEED 60         /* 默认基础循迹占空比（30..100）；首次上车建议先开 XC_SAFE_DEBUG_MODE=1 */
+#endif
+#endif
+
+#ifndef TRACK_MAX_ALLOWED_SPEED
+#if XC_SAFE_DEBUG_MODE
+#define TRACK_MAX_ALLOWED_SPEED XC_SAFE_DEBUG_MAX_DUTY
+#else
+#define TRACK_MAX_ALLOWED_SPEED 100
+#endif
+#endif
+
+/* ---------- 2b. v0.3 串口调试、架空点动、在线调参与可选 ADC 开关 ---------- */
+#ifndef XC_LEGACY_PA10_GRAY7
+#define XC_LEGACY_PA10_GRAY7 0         /* 1=保留旧车第7路灰度接PA10的兼容配置（自动关闭USART1串口） */
+#endif
+
+#ifndef XC_ENABLE_SERIAL_CONSOLE
+#if XC_LEGACY_PA10_GRAY7
+#define XC_ENABLE_SERIAL_CONSOLE 0
+#else
+#define XC_ENABLE_SERIAL_CONSOLE 1     /* 默认开启 USART1(PA9/PA10) 串口调参、架空点动与 Trace CSV 导出 */
+#endif
+#endif
+
+#if XC_ENABLE_SERIAL_CONSOLE
+#ifndef XC_USART1_FULL_DUPLEX
+#define XC_USART1_FULL_DUPLEX 1
+#endif
+#ifndef XC_COEXIST_ENCODER_UART
+#define XC_COEXIST_ENCODER_UART 1      /* 默认将第7路灰度迁至 PB1，释放 PA9/PA10 给串口、保留 PA0/PA1 给编码器 */
+#endif
+#endif
+
+#ifndef XC_BENCH_TEST_DUTY
+#define XC_BENCH_TEST_DUTY 25          /* BenchDiag 单轮/单侧点动默认最大占空比（%，硬上限 50） */
+#endif
+
+#ifndef XC_BENCH_PULSE_MS
+#define XC_BENCH_PULSE_MS 1200UL       /* BenchDiag 单次点动最长持续时间（ms，硬上限 3000） */
+#endif
+
+#ifndef XC_BENCH_COMM_TIMEOUT_MS
+#define XC_BENCH_COMM_TIMEOUT_MS 1500UL /* 串口点动通信超时自动停机阈值（ms） */
+#endif
+
+#ifndef XC_CMD_ALLOW_TUNE_WHILE_RUNNING
+#define XC_CMD_ALLOW_TUNE_WHILE_RUNNING 0 /* 默认 0：仅允许停车状态下修改 PID/速度参数 */
+#endif
+
+#ifndef XC_ENABLE_BATTERY_ADC
+#define XC_ENABLE_BATTERY_ADC 0        /* 默认 0：未焊分压电路时零开销、不影响默认编译与运行 */
 #endif
 
 /* ---------- 3. 循迹 PID 参数 ---------- */
@@ -152,6 +214,21 @@
 #endif
 #if TRACK_SPEED_STEP < 1 || TRACK_DECEL_STEP < 1
 #error Slew steps must be positive
+#endif
+#if XC_SAFE_DEBUG_MAX_DUTY < 15 || XC_SAFE_DEBUG_MAX_DUTY > 60
+#error XC_SAFE_DEBUG_MAX_DUTY must be between 15 and 60
+#endif
+#if XC_BENCH_TEST_DUTY < 10 || XC_BENCH_TEST_DUTY > 50
+#error XC_BENCH_TEST_DUTY must be between 10 and 50 for safe bench testing
+#endif
+#if XC_BENCH_PULSE_MS < 100 || XC_BENCH_PULSE_MS > 3000
+#error XC_BENCH_PULSE_MS must be between 100 and 3000 ms
+#endif
+#if XC_BENCH_COMM_TIMEOUT_MS < 200 || XC_BENCH_COMM_TIMEOUT_MS > 5000
+#error XC_BENCH_COMM_TIMEOUT_MS must be between 200 and 5000 ms
+#endif
+#if XC_LEGACY_PA10_GRAY7 && XC_ENABLE_SERIAL_CONSOLE
+#error Pin conflict on PA10: XC_LEGACY_PA10_GRAY7 cannot be enabled together with XC_ENABLE_SERIAL_CONSOLE (USART1_RX)
 #endif
 
 #endif

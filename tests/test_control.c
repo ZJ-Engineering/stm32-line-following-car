@@ -22,12 +22,77 @@ void OLED_ShowSignedNum(uint8_t l, uint8_t c, int32_t n, uint8_t len) { (void)l;
 #include "../Modules/Line7.c"
 #include "../Modules/Tracker.c"
 #include "../Modules/Buttons.c"
+#include "../Modules/BenchDiag.c"
+#include "../Modules/CmdTune.c"
 #include "../hardware/GraySensor.c"
 #include "../hardware/key.c"
 #include "../hardware/PWM.c"
 #include "../hardware/motor.c"
 #include "../System/Runtime.c"
 #include "../System/Trace.c"
+#include "../Ports/F103/BatteryAdc.c"
+
+#if XC_ENABLE_SERIAL_CONSOLE
+#include "SerialIO.h"
+static uint8_t  mock_rx_buf[256];
+static uint16_t mock_rx_head, mock_rx_tail;
+static char     mock_tx_buf[16384];
+static uint16_t mock_tx_len;
+static uint8_t  mock_serial_tx_stall;
+
+static void MockSerial_Reset(void)
+{
+    mock_rx_head = mock_rx_tail = 0U;
+    mock_tx_len = 0U;
+    mock_tx_buf[0] = '\0';
+    mock_serial_tx_stall = 0U;
+}
+
+static void MockSerial_Feed(const char *text)
+{
+    while(text && *text)
+    {
+        uint16_t next = (uint16_t)((mock_rx_head + 1U) & 255U);
+        if(next == mock_rx_tail) break;
+        mock_rx_buf[mock_rx_head] = (uint8_t)*text++;
+        mock_rx_head = next;
+    }
+}
+
+void SerialIO_Init(void) { MockSerial_Reset(); }
+uint8_t SerialIO_Pop(uint8_t *byte, uint32_t *tick)
+{
+    if(mock_rx_tail == mock_rx_head || !byte || !tick) return 0U;
+    *byte = mock_rx_buf[mock_rx_tail];
+    *tick = fake_tick;
+    mock_rx_tail = (uint16_t)((mock_rx_tail + 1U) & 255U);
+    return 1U;
+}
+uint8_t SerialIO_TrySendByte(uint8_t byte)
+{
+    if(mock_serial_tx_stall) return 0U;
+    if(mock_tx_len + 1U < (uint16_t)sizeof(mock_tx_buf))
+    {
+        mock_tx_buf[mock_tx_len++] = (char)byte;
+        mock_tx_buf[mock_tx_len] = '\0';
+    }
+    return 1U;
+}
+uint8_t SerialIO_SendBytes(const uint8_t *data, uint16_t len)
+{
+    uint16_t i;
+    if(!data || !len) return 0U;
+    for(i = 0U; i < len; i++) if(!SerialIO_TrySendByte(data[i])) return 0U;
+    return 1U;
+}
+uint8_t SerialIO_SendText(const char *text)
+{
+    if(!text) return 0U;
+    return SerialIO_SendBytes((const uint8_t *)text, (uint16_t)strlen(text));
+}
+uint32_t SerialIO_Errors(void) { return 0UL; }
+#endif
+
 #define current_mode app_current_mode
 #define main firmware_main
 #include "../user/main.c"
@@ -36,8 +101,16 @@ void OLED_ShowSignedNum(uint8_t l, uint8_t c, int32_t n, uint8_t len) { (void)l;
 
 static void RawPattern(uint8_t pattern)
 {
-    GPIO_TypeDef *ports[] = {GPIOB, GPIOC, GPIOC, GPIOC, GPIOA, GPIOA, GPIOA};
-    const uint16_t pins[] = {GPIO_Pin_11, GPIO_Pin_15, GPIO_Pin_14, GPIO_Pin_13, GPIO_Pin_12, GPIO_Pin_15, GPIO_Pin_10};
+    GPIO_TypeDef *ports[] = {
+        GRAY_SENSOR_1_PORT, GRAY_SENSOR_2_PORT, GRAY_SENSOR_3_PORT,
+        GRAY_SENSOR_4_PORT, GRAY_SENSOR_5_PORT, GRAY_SENSOR_6_PORT,
+        GRAY_SENSOR_7_PORT
+    };
+    const uint16_t pins[] = {
+        GRAY_SENSOR_1_PIN, GRAY_SENSOR_2_PIN, GRAY_SENSOR_3_PIN,
+        GRAY_SENSOR_4_PIN, GRAY_SENSOR_5_PIN, GRAY_SENSOR_6_PIN,
+        GRAY_SENSOR_7_PIN
+    };
     int i;
     for(i = 0; i < 7; i++)
     {
@@ -342,13 +415,13 @@ static void TestMotorAndUI(void)
     HandleKey(KEY_DOWN_SHORT);
     assert(manual_speed == 0);
     for(i = 0; i < 30; i++) HandleKey(KEY_UP_SHORT);
-    assert(manual_speed == 100);
+    assert(manual_speed == TRACK_MAX_ALLOWED_SPEED);
     HandleKey(KEY_BOTH_SHORT);
     assert(manual_speed == 0 && !track_enabled);
     HandleKey(KEY_DOWN_LONG);
     assert(track_enabled);
     for(i = 0; i < 30; i++) HandleKey(KEY_UP_SHORT);
-    assert(track_base_speed == 100);
+    assert(track_base_speed == TRACK_MAX_ALLOWED_SPEED);
     for(i = 0; i < 30; i++) HandleKey(KEY_DOWN_SHORT);
     assert(track_base_speed == 30);
     BuildDisplay();
@@ -362,6 +435,7 @@ static void TestMotorAndUI(void)
 #include "test_tracking_sequences.c"
 #include "test_runtime.c"
 #include "test_trace.c"
+#include "test_v03_integration.c"
 #include "replay.c"
 
 int main(int argc, char *argv[])
@@ -376,6 +450,7 @@ int main(int argc, char *argv[])
     TestTrackingSequences();
     TestRuntime();
     TestTrace();
+    TestV03Integration();
     puts("All firmware host tests passed.");
     return 0;
 }

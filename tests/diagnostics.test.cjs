@@ -160,3 +160,30 @@ test('replay input accepts genuine wrap', () => {
   assert.deepEqual(d.rows.map((r) => r.timeMs), [0, 5, 10]);
   assert.equal(d.warnings.length, 1);
 });
+
+test('firmware v0.3 Trace CSV export parses cleanly in diagnostics core', () => {
+  const dumpedPath = path.join(__dirname, '..', 'Build', 'v03-firmware-trace.csv');
+  if (fs.existsSync(dumpedPath)) {
+    const csv = fs.readFileSync(dumpedPath, 'utf8');
+    const d = D.parseCsv(csv);
+    assert.equal(d.kind, 'trace');
+    assert.equal(d.schema, 'trace');
+    assert.ok(d.rows.length > 10);
+    const s = D.summarize(d);
+    assert.equal(s.sampleCount, d.rows.length);
+    assert.ok(s.stopCount >= 1);
+    assert.equal(d.rows[d.rows.length - 1].leftPwm, 0);
+    assert.equal(d.rows[d.rows.length - 1].rightPwm, 0);
+  } else {
+    // CI Ubuntu job without MSVC Build/ artifact still verifies exact v0.3 firmware Trace format
+    const sample = [
+      TRACE_HDR,
+      '5240,0,08,08,1,0,60,60,0,0,0,0,0,0,0,0',
+      '5250,0,10,10,1,10,53,67,0,0,0,0,0,0,0,0',
+      '6060,0,00,00,9,0,0,0,1,0,0,0,0,0,0,0'
+    ].join('\r\n') + '\r\n';
+    const d = D.parseCsv(sample);
+    assert.equal(d.kind, 'trace');
+    assert.equal(D.summarize(d).stopCount, 1);
+  }
+});

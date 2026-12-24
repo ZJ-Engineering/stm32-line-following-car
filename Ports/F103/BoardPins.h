@@ -34,12 +34,36 @@
 #define XC_COEXIST_ENCODER_UART    0  /* 1 = 启用编码器(PA0/1) + 全双工串口(PA9/10) + 单脚声光(PB0) + 探头7(PB1) 共存 */
 #endif
 
-/* ---------- 当前工程启用的扩展外设声明（编译期引脚互斥防呆检查） ---------- */
+/* ---------- 当前工程启用的扩展外设声明（自动与功能宏联动，编译期引脚互斥防呆） ---------- */
+#ifndef XC_LEGACY_PA10_GRAY7
+#define XC_LEGACY_PA10_GRAY7       0
+#endif
+#ifndef XC_ENABLE_SERIAL_CONSOLE
+#define XC_ENABLE_SERIAL_CONSOLE   0
+#endif
+#ifndef XC_USART1_FULL_DUPLEX
+#define XC_USART1_FULL_DUPLEX      0
+#endif
+#ifndef XC_USART1_RX
+#define XC_USART1_RX               0
+#endif
+#ifndef XC_ENABLE_BATTERY_ADC
+#define XC_ENABLE_BATTERY_ADC      0
+#endif
+
 #ifndef XC_USE_USART1_FULL_DUPLEX
+#if XC_USART1_FULL_DUPLEX || XC_ENABLE_SERIAL_CONSOLE
+#define XC_USE_USART1_FULL_DUPLEX  1
+#else
 #define XC_USE_USART1_FULL_DUPLEX  0
 #endif
+#endif
 #ifndef XC_USE_USART1_RX_ONLY
+#if XC_USART1_RX
+#define XC_USE_USART1_RX_ONLY      1
+#else
 #define XC_USE_USART1_RX_ONLY      0
+#endif
 #endif
 #ifndef XC_USE_ENCODER_SINGLE
 #define XC_USE_ENCODER_SINGLE      0
@@ -59,9 +83,25 @@
 #ifndef XC_USE_SOFTBUS_I2C
 #define XC_USE_SOFTBUS_I2C         0
 #endif
+#ifndef XC_USE_BATTERY_ADC
+#if XC_ENABLE_BATTERY_ADC
+#define XC_USE_BATTERY_ADC         1
+#else
+#define XC_USE_BATTERY_ADC         0
+#endif
+#endif
+
+/* 电池电压采样引脚选择：8=PB0(ADC1_IN8，默认，与串口+探头7 PB1+编码器PA0/1全共存), 0=PA0, 1=PA1, 9=PB1 */
+#ifndef BATTERY_ADC_PIN_SEL
+#define BATTERY_ADC_PIN_SEL        8
+#endif
 
 /* ---------- 编译期引脚互斥防呆检查 ---------- */
-#if XC_USE_USART1_FULL_DUPLEX && XC_USE_USART1_RX_ONLY
+#if XC_LEGACY_PA10_GRAY7 && (XC_USE_USART1_FULL_DUPLEX || XC_USE_USART1_RX_ONLY || XC_USART1_FULL_DUPLEX || XC_USART1_RX || XC_ENABLE_SERIAL_CONSOLE)
+#error Pin conflict on PA10: Legacy GraySensor 7 (PA10) collides with USART1_RX (PA10)
+#endif
+
+#if (XC_USE_USART1_FULL_DUPLEX || XC_USART1_FULL_DUPLEX) && (XC_USE_USART1_RX_ONLY || XC_USART1_RX)
 #error Pin conflict: XC_USE_USART1_FULL_DUPLEX and XC_USE_USART1_RX_ONLY are mutually exclusive
 #endif
 
@@ -69,8 +109,16 @@
 #error Pin conflict: Choose either XC_USE_ENCODER_SINGLE or XC_USE_ENCODER_AB
 #endif
 
+/* 显式检测手动覆盖 GRAY_SENSOR_7_ALT_PIN 时是否仍错误指回 PA10 或 PA9 */
+#if (XC_USE_USART1_FULL_DUPLEX || XC_USE_USART1_RX_ONLY) && defined(GRAY_SENSOR_7_IS_PA10) && GRAY_SENSOR_7_IS_PA10
+#error Pin conflict on PA10: GraySensor 7 must be remapped away from PA10 when USART1_RX is enabled
+#endif
+#if XC_USE_USART1_FULL_DUPLEX && defined(GRAY_SENSOR_7_IS_PA9) && GRAY_SENSOR_7_IS_PA9
+#error Pin conflict on PA9: GraySensor 7 cannot use PA9 when USART1_TX is enabled
+#endif
+
 /* 未开共存宏时，全双工串口默认把探头 7 放 PA0，此时与编码器 PA0 冲突；开启 XC_COEXIST_ENCODER_UART=1 则探头 7 走 PB1 零冲突 */
-#if XC_USE_USART1_FULL_DUPLEX && (XC_USE_ENCODER_SINGLE || XC_USE_ENCODER_AB) && !XC_COEXIST_ENCODER_UART && !defined(GRAY_SENSOR_7_ALT_PIN)
+#if XC_USE_USART1_FULL_DUPLEX && (XC_USE_ENCODER_SINGLE || XC_USE_ENCODER_AB) && !XC_COEXIST_ENCODER_UART && (!defined(GRAY_SENSOR_7_ALT_PIN) || (defined(GRAY_SENSOR_7_IS_PA0) && GRAY_SENSOR_7_IS_PA0))
 #error Pin conflict on PA0: Define XC_COEXIST_ENCODER_UART=1 to move GraySensor 7 to PB1 and SignalIO to single-pin PB0
 #endif
 
@@ -85,6 +133,25 @@
 
 #if (XC_USE_SIGNAL_IO + XC_USE_SERVO_IO + XC_USE_ENCODER_AB) > 1
 #error Pin conflict on PB0/PB1: SignalIO, ServoIO and EncoderIO AB B-phase share PB0/PB1
+#endif
+
+/* 可选电池 ADC 引脚防呆检查 */
+#if XC_USE_BATTERY_ADC
+#if (BATTERY_ADC_PIN_SEL != 0) && (BATTERY_ADC_PIN_SEL != 1) && (BATTERY_ADC_PIN_SEL != 8) && (BATTERY_ADC_PIN_SEL != 9)
+#error Invalid BATTERY_ADC_PIN_SEL: choose 8 (PB0), 0 (PA0), 1 (PA1), or 9 (PB1)
+#endif
+#if (BATTERY_ADC_PIN_SEL == 8) && (XC_USE_SIGNAL_IO || XC_USE_SERVO_IO || XC_USE_ENCODER_AB)
+#error Pin conflict on PB0: BatteryAdc (PB0/ADC1_IN8) collides with SignalIO/ServoIO/EncoderAB
+#endif
+#if (BATTERY_ADC_PIN_SEL == 0) && (XC_USE_ENCODER_SINGLE || XC_USE_ENCODER_AB || (XC_USE_USART1_FULL_DUPLEX && !XC_COEXIST_ENCODER_UART && (!defined(GRAY_SENSOR_7_ALT_PIN) || (defined(GRAY_SENSOR_7_IS_PA0) && GRAY_SENSOR_7_IS_PA0))))
+#error Pin conflict on PA0: BatteryAdc (PA0/ADC1_IN0) collides with EncoderIO or GraySensor 7 on PA0
+#endif
+#if (BATTERY_ADC_PIN_SEL == 1) && (XC_USE_ENCODER_SINGLE || XC_USE_ENCODER_AB || XC_USE_SWITCH_IO)
+#error Pin conflict on PA1: BatteryAdc (PA1/ADC1_IN1) collides with EncoderIO or SwitchIO
+#endif
+#if (BATTERY_ADC_PIN_SEL == 9) && (XC_COEXIST_ENCODER_UART || XC_USE_SERVO_IO || XC_USE_ENCODER_AB || XC_USE_SIGNAL_IO)
+#error Pin conflict on PB1: BatteryAdc (PB1/ADC1_IN9) collides with GraySensor 7 (PB1)/ServoIO/EncoderAB/SignalIO
+#endif
 #endif
 
 #endif

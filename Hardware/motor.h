@@ -40,6 +40,9 @@ typedef enum {
 
 // 电机控制函数
 void Motor_Init(void);
+void Motor_EnableStandby(void);
+void Motor_DisableStandby(void);
+uint8_t Motor_IsStandbyEnabled(void);
 void Motor_SetSpeed(MotorID motor, int8_t speed);
 void Motor_SetAllSpeed(int8_t speed);
 void Motor_SetLeftRight(int8_t left_speed, int8_t right_speed);

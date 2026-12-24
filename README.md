@@ -26,7 +26,20 @@
 | 两块 TB6612 STBY | `PA6` / `PA7` |
 | OLED SCL / SDA | `PB6` / `PB7` |
 | K1（高有效）/ K2（低有效） | `PB5`（下拉）/ `PB10`（上拉） |
-| 七路灰度 0～6（物理右到左） | `PB11`, `PC15`, `PC14`, `PC13`, `PA12`, `PA15`, `PA10` |
+| 七路灰度 0～5（物理右到左） | `PB11`, `PC15`, `PC14`, `PC13`, `PA12`, `PA15` |
+| 七路灰度 6（最左，v0.3 默认） | `PB1`（旧版兼容宏 `-DXC_LEGACY_PA10_GRAY7=1` 可切回 `PA10`） |
+| 全双工串口 `USART1` TX / RX | `PA9` / `PA10`（3.3 V TTL，`115200 8N1`，接 `CP2102` / `HC-05`） |
+| 预留电池 ADC（可选，默认关） | `PB0`（`ADC1_IN8`，`-DXC_ENABLE_BATTERY_ADC=1` 启用） |
+
+> 完整连接框图、2S 7.4 V + 6 V 稳压供电、`STBY` 外接 `10 kΩ` 下拉电阻、灰度安装建议值与首次烧录操作手册见 [`docs/HARDWARE.md`](docs/HARDWARE.md)；分层采购清单（必买 / 推荐 / 可选）见 [`docs/PURCHASE-CHECKLIST.md`](docs/PURCHASE-CHECKLIST.md)；暂不实施项见 [`ROADMAP.md`](ROADMAP.md)。
+
+### v0.3 实车调试准备特性
+
+- **串口 Trace CSV 非阻塞导出**：停车后通过串口发送 `TRACE`（或 `DUMP`），按字节片导出与 `tools/diagnostics/index.html` 兼容的 16 列 CSV；同毫秒终态去重保证时间戳严格单调递增；发车或串口阻塞超时（200 ms）自动中止导出，不影响电机安全与冻结数据。
+- **BenchDiag 单轮/单侧正反转架空调试**：默认关闭、须显式进入（`BENCH ON` 或按键入口）；支持左/右/单轮（`L/R/A/B/C/D`）正反转与停止、占空比硬上限（默认 `25%`）、单次脉冲限时（`1200 ms`）与通信超时（`1500 ms`）自动停机并拉低 `STBY`。
+- **CmdTune 在线调参**：支持 `?`/`LIST`、`KP=`/`KI=`/`KD=`/`SPD=`、`RESET`/`DEFAULT`、`STOP`、`GO`；拒绝 `NaN`/`Inf`/越界/超长行，默认仅允许停车态改参，改参自动清空 PID 历史状态，默认不写 Flash。
+- **GPIO 冲突编译期防呆 & STBY 启动保护**：`Ports/F103/BoardPins.h` 拦截 `PA10`、`PA0`、`PB0`、`PB1` 冲突配置（支持 `-DXC_LEGACY_PA10_GRAY7=1` 旧接线兼容）；`Motor_Init()` 后保持 `STBY` 拉低禁用，上电绝不自动行驶，并支持 `-DXC_SAFE_DEBUG_MODE=1` 低速调试预设（默认上限 `45%`）。
+- **可选 2S 电池 ADC 与编码器闭环接口**：`Ports/F103/BatteryAdc.*` 面向 `2S 7.4 V`（满充 `8.4 V`）提供 `20 kΩ / 10 kΩ + 0.1 μF` 分压核算与滤波（默认关闭，不凭空假定欠压阈值）；`Modules/SpeedLoopIf.h` 预留未来编码器闭环接口，不改动基础车开环 PWM。
 
 ### 控制架构与核心特性
 
@@ -105,9 +118,8 @@
   - 已完成 ARMCC 5 固件编译与 PC 端全套逻辑/模块/CSV 回放测试，**尚未完成实车烧录与赛道实跑验证**。
   - `Hardware/CountSensor.c` 与 `System/Timer.c` 为保留参考模板，未加入默认编译目标。
 - **未来计划**：
-  - 完成实车烧录、地面灰度阈值标定与实跑 PID 参数记录。
-  - 补充实车接线图与串口调参（`CmdTune`）实测演示日志。
-  - 增加 GCC (`arm-none-eabi-gcc`) / CMake 跨平台构建支持，降低对 Keil 的单一依赖。
+  - 完整路线图与暂不实施项（IMU 闭环、编码器速度闭环、自动整定、PCB、GCC/CMake、原创字模、无线遥测）见 [`ROADMAP.md`](ROADMAP.md)。
+  - 实车烧录、地面灰度阈值标定、架空点动与实跑 PID 参数记录（均待实测）。
 
 ### 开源协议与外部依赖声明
 
@@ -124,7 +136,8 @@ An **STM32F103C8T6** four-wheel differential-drive line-following car firmware (
 
 ### Hardware & Key Features
 
-- **MCU & Actuators**: STM32F103C8T6 (64 KB Flash / 20 KB SRAM), dual TB6612FNG motor drivers (10 kHz PWM + `PA6/PA7` STBY hardware cutoff), 7-channel HJ-XJ7 digital grayscale sensor array, 128×64 OLED (1-character-per-loop non-blocking refresh), 2 push buttons.
+- **MCU & Actuators**: STM32F103C8T6 (64 KB Flash / 20 KB SRAM), dual TB6612FNG motor drivers (10 kHz PWM + `PA6/PA7` STBY hardware cutoff kept LOW until explicit start; external `10 kΩ` pull-down required for power-up reset window), 7-channel HJ-XJ7 digital grayscale array (`3.3 V`, probe 7 remapped to `PB1` by default; `-DXC_LEGACY_PA10_GRAY7=1` preserves legacy `PA10`), 128×64 OLED, 2 push buttons, and `USART1` (`PA9/PA10`, `115200 8N1`).
+- **v0.3 Bench-Readiness Features**: Non-blocking post-stop `TRACE` CSV export (compatible with `tools/diagnostics/index.html`), `BenchDiag` signed L/R/single-wheel jog with duty/pulse/comm-timeout caps (off by default), `CmdTune` stopped-only online PID/speed tuning with `NaN`/`Inf`/range rejection and `RESET` (no Flash write), compile-time GPIO conflict `#error` guards (`Ports/F103/BoardPins.h`), safe low-speed build flag (`-DXC_SAFE_DEBUG_MODE=1`), optional 2S `7.4 V` ADC battery divider module (`-DXC_ENABLE_BATTERY_ADC=1`, disabled by default with no invented cutoff threshold), and future encoder speed-loop interface (`Modules/SpeedLoopIf.h`). See [`docs/HARDWARE.md`](docs/HARDWARE.md), [`docs/PURCHASE-CHECKLIST.md`](docs/PURCHASE-CHECKLIST.md), and [`ROADMAP.md`](ROADMAP.md).
 - **Control Architecture**: Deterministic 10 ms foreground control step (`User/main.c`), full PID with derivative low-pass filter and conditional anti-windup (`System/PID.c`), 3-frame majority sensor filtering, fault latching (`System/Runtime.c`), and 128-frame trace buffer (`System/Trace.c`).
 - **Modular C Kit (`Modules/`)**: Independent, host-compiled modules for tracking, odometry, wheel PI, MPU6050/WitIMU, URM09 ultrasonic, binary vision framing, servo control, serial CLI tuning, and safety arbitration.
 
@@ -164,8 +177,8 @@ An **STM32F103C8T6** four-wheel differential-drive line-following car firmware (
 
 ### Known Limitations & Roadmap
 
-- **Limitations**: Open-loop PWM speed control on the base chassis (no encoders/IMU mounted yet); software builds and host regressions pass, while **on-hardware flashing and physical track runs are not yet verified**.
-- **Roadmap**: Physical road-test tuning logs, wiring diagrams, and `arm-none-eabi-gcc` + CMake build support.
+- **Limitations**: Open-loop PWM speed control on the base chassis (encoders are reserved via `Ports/F103/EncoderIO` + `Modules/SpeedLoopIf.h`); software builds, pin-conflict guards, and host regressions pass, while **on-hardware flashing and physical track runs are not yet verified**.
+- **Roadmap**: See [`ROADMAP.md`](ROADMAP.md) for physical test milestones and deferred items (IMU control, encoder closed-loop PID, auto-tuning, custom PCB, GCC/CMake build, original OLED font, advanced telemetry).
 
 ### License & External Dependencies
 
