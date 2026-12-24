@@ -246,6 +246,11 @@ static void App_HandleBenchCommand(const char *arg, uint32_t now)
     }
     if(App_StrEqNoCase(arg, "STOP"))
     {
+        if(bench_diag.step == BENCH_OFF)
+        {
+            App_QueueSerialText("ERR BENCH OFF\r\n", now);
+            return;
+        }
         BenchDiag_StopMotors(&bench_diag);
         Motor_BrakeAll();
         Motor_DisableStandby();

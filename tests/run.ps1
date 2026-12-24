@@ -51,8 +51,12 @@ try {
             @{ Name = 'PB1 BatteryAdc + Gray7 PB1';   Flags = @('/DXC_ENABLE_BATTERY_ADC=1', '/DBATTERY_ADC_PIN_SEL=9', '/DXC_COEXIST_ENCODER_UART=1') }
         )
         foreach ($cc in $conflictCases) {
-            & $compiler /nologo /c /Itests/host /IHardware /ISystem /IModules /IPorts/F103 @($cc.Flags) $conflictStub "/FoBuild/pin_conflict_check.obj" *> $null
-            if ($LASTEXITCODE -eq 0) { throw "Expected compile-time pin conflict failure did not trigger: $($cc.Name)" }
+            $savedEap = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            & $compiler /nologo /c /Itests/host /IHardware /ISystem /IModules /IPorts/F103 @($cc.Flags) $conflictStub "/FoBuild/pin_conflict_check.obj" 2>&1 | Out-Null
+            $exitCode = $LASTEXITCODE
+            $ErrorActionPreference = $savedEap
+            if ($exitCode -eq 0) { throw "Expected compile-time pin conflict failure did not trigger: $($cc.Name)" }
         }
         Write-Output "PASS: all $($conflictCases.Count) compile-time GPIO pin conflict guards rejected invalid configurations"
 

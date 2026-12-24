@@ -2,9 +2,9 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased - v0.3.0-rc] - 2026-12-24
+## [v0.3.0] - 2026-12-24
 
-> **状态说明**：本条目对应本地分支 `feature/v0.3-bench-readiness`（实车调试准备候选版本，尚未推送、合并 `main` 或发布 Release）。所有软件级测试与 ARMCC 5 多配置隔离编译已通过；实体小车硬件实验仍为**待实测（Not Verified）**。
+> **状态说明 / Release Note**：`v0.3.0` 是本公开仓库（`ZJ-Engineering/stm32-line-following-car`）的实车调试准备正式版本。所有软件级回归测试、7 项编译期引脚冲突负例、Node.js `12/12` 离线诊断测试与隔离目录 ARMCC 5 多配置编译均已通过；**实体小车硬件采购、组装、接线、烧录与赛道实跑尚未执行（Not Verified）**。
 
 ### Added / 新增
 - **Non-blocking `Trace` serial CSV export**: Integrated `Ports/F103/SerialIO` (`SerialIO_TrySendByte`) with `System/Trace` into `User/main.c` (`TRACE` / `DUMP` commands while stopped). Exports the exact 16-column CSV schema compatible with `tools/diagnostics/index.html`; aborts cleanly on run start or TX stall (`200 ms`) without blocking control or corrupting frozen samples.
