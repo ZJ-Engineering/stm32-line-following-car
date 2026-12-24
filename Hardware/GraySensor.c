@@ -64,6 +64,9 @@ void GraySensor_UpdateAll(void)
 
 void GraySensor_ResetTracking(void) { Tracker_Reset(&gray_tracker, Delay_GetTick()); }
 PID_Controller GraySensor_GetPIDState(void) { return gray_tracker.tracking_pid; }
+uint8_t GraySensor_SetPIDGains(float kp, float ki, float kd) { return Tracker_SetPIDGains(&gray_tracker, kp, ki, kd); }
+void GraySensor_GetPIDGains(float *kp, float *ki, float *kd) { Tracker_GetPIDGains(&gray_tracker, kp, ki, kd); }
+void GraySensor_ResetPIDDefaults(void) { Tracker_ResetPIDDefaults(&gray_tracker); }
 uint8_t GraySensor_TrackingStopped(void) { return gray_tracker.stopped; }
 TrackingStopReason GraySensor_GetStopReason(void) { return gray_tracker.stop_reason; }
 void GraySensor_ResetStats(void) { memset(&gray_tracker.stats, 0, sizeof(gray_tracker.stats)); }

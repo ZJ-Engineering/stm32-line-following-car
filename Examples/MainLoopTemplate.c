@@ -449,14 +449,23 @@ void Demo_MainLoop_Run(void)
                         Trace_Freeze();
                     }
                     Motor_BrakeAll();
+                    Motor_DisableStandby();
                 }
                 else
                 {
                     uint32_t avg_mm = (tpl_odom[0].mm + tpl_odom[1].mm) / 2UL;
                     tpl_prev_l = out_l;
                     tpl_prev_r = out_r;
-                    if(out_l == 0 && out_r == 0) Motor_BrakeAll();
-                    else Motor_SetLeftRight(out_l, out_r);
+                    if(out_l == 0 && out_r == 0)
+                    {
+                        Motor_BrakeAll();
+                        Motor_DisableStandby();
+                    }
+                    else
+                    {
+                        Motor_EnableStandby();
+                        Motor_SetLeftRight(out_l, out_r);
+                    }
                     Trace_RecordEx(now, cur_act, out_l, out_r, 0U,
                                    (int16_t)tpl_odom[0].signed_mm_s, (int16_t)tpl_odom[1].signed_mm_s,
                                    (int16_t)(tpl_gyro.total_yaw_deg * 10.0f), avg_mm, 0U);

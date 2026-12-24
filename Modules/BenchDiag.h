@@ -26,25 +26,56 @@ typedef enum {
     BENCH_MOTOR_A,     /* 2. 左前轮 A 单独点动 */
     BENCH_MOTOR_B,     /* 3. 右前轮 B 单独点动 */
     BENCH_MOTOR_C,     /* 4. 左后轮 C 单独点动 */
-    BENCH_MOTOR_D      /* 5. 右后轮 D 单独点动 */
+    BENCH_MOTOR_D,     /* 5. 右后轮 D 单独点动 */
+    BENCH_REMOTE       /* 6. 串口受控单轮/单侧正反转点动（默认全停，须显式发指令） */
 } BenchStep;
+
+#define BENCH_MASK_A     0x01U
+#define BENCH_MASK_B     0x02U
+#define BENCH_MASK_C     0x04U
+#define BENCH_MASK_D     0x08U
+#define BENCH_MASK_LEFT  (BENCH_MASK_A | BENCH_MASK_C)
+#define BENCH_MASK_RIGHT (BENCH_MASK_B | BENCH_MASK_D)
 
 typedef struct {
     BenchStep step;
-    uint8_t   test_duty;   /* 单轮点动测试占空比（建议 20..35） */
-    uint32_t  pulse_ms;    /* 单次点动持续时长上限（ms，如 1500） */
+    uint8_t   test_duty;       /* 单轮点动最大允许占空比（建议 20..35，硬上限 50） */
+    uint32_t  pulse_ms;        /* 单次点动持续时长上限（ms，硬上限 3000） */
     uint32_t  motor_since;
     uint8_t   motor_on;
+    int8_t    active_duty;     /* 当前有符号占空比（>0 正转，<0 反转，0 停止） */
+    uint8_t   target_mask;     /* 当前点动电机位掩码（bit0=A..bit3=D） */
+    uint32_t  active_pulse_ms; /* 本次点动实际生效时长上限（<= pulse_ms） */
+    uint32_t  comm_timeout_ms; /* 串口受控模式通信超时阈值（0=仅按 pulse_ms） */
+    uint32_t  last_cmd_ms;     /* 最近一次串口控制/心跳时间戳 */
+    uint8_t   remote_mode;     /* 1=串口受控点动，超时立即停机 */
 } BenchDiag;
 
 /* 初始化（默认关闭，不驱动任何电机） */
 void BenchDiag_Init(BenchDiag *bd, uint8_t test_duty, uint32_t pulse_ms);
+
+/* 设置串口点动模式通信超时（ms），超时无指令自动停机 */
+void BenchDiag_SetCommTimeout(BenchDiag *bd, uint32_t timeout_ms);
 
 /* 显式进入架空诊断模式（从第 1 步灰度检查开始，四轮全停） */
 void BenchDiag_Enter(BenchDiag *bd, uint32_t now);
 
 /* 显式退出诊断模式（四轮全停） */
 void BenchDiag_Exit(BenchDiag *bd);
+
+/* 串口/远程受控点动指令：须已处于诊断模式（step != BENCH_OFF）才生效。
+ * motor_mask: BENCH_MASK_* 位掩码；dir: >0 正转，<0 反转，0 立刻停机；
+ * duty_override: 0 表示用默认 test_duty，否则钳位至 [1, test_duty]；
+ * pulse_override_ms: 0 表示用默认 pulse_ms，否则钳位至 [100, pulse_ms]。
+ * 返回 1 表示已受理，0 表示未进入诊断模式或参数非法。 */
+uint8_t BenchDiag_Command(BenchDiag *bd, uint32_t now, uint8_t motor_mask,
+                          int8_t dir, uint8_t duty_override, uint32_t pulse_override_ms);
+
+/* 刷新串口通信心跳时间（不延长单次 pulse_ms 上限） */
+void BenchDiag_Heartbeat(BenchDiag *bd, uint32_t now);
+
+/* 立刻停止当前点动（保持诊断模式，电机输出清零） */
+void BenchDiag_StopMotors(BenchDiag *bd);
 
 /* 每控制周期更新：传入按键事件，输出 4 个独立电机的占空比 motor_out[0..3]（A,B,C,D）；
  * 返回当前所处诊断步骤（返回 BENCH_OFF 表示已退出诊断）。 */

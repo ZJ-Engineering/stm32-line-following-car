@@ -1,21 +1,30 @@
 #include "Tracker.h"
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
+
+static PID_Config Tracker_DefaultPIDConfig(void)
+{
+    PID_Config config = {
+        TRACK_PID_KP, TRACK_PID_KI, TRACK_PID_KD,
+        TRACK_PID_I_LIMIT, TRACK_PID_I_WINDOW, TRACK_PID_D_FILTER_MS,
+        TRACK_CONTROL_PERIOD_MS, TRACK_PID_MAX_INTERVAL_MS
+    };
+    return config;
+}
 
 void Tracker_Init(Tracker *t, uint32_t now)
 {
     memset(t, 0, sizeof(*t));
+    t->pid_config = Tracker_DefaultPIDConfig();
     Tracker_Reset(t, now);
 }
 
 void Tracker_Reset(Tracker *t, uint32_t now)
 {
-    static const PID_Config config = {
-        TRACK_PID_KP, TRACK_PID_KI, TRACK_PID_KD,
-        TRACK_PID_I_LIMIT, TRACK_PID_I_WINDOW, TRACK_PID_D_FILTER_MS,
-        TRACK_CONTROL_PERIOD_MS, TRACK_PID_MAX_INTERVAL_MS
-    };
-    PID_Init(&t->tracking_pid, &config);
+    if(t->pid_config.nominal_period_ms == 0UL)
+        t->pid_config = Tracker_DefaultPIDConfig();
+    PID_Init(&t->tracking_pid, &t->pid_config);
     t->pid_clock_ready = 0;
     t->last_pid_tick = 0;
     t->output_left = t->output_right = 0;
@@ -34,6 +43,39 @@ void Tracker_Reset(Tracker *t, uint32_t now)
     t->control_tick = t->control_interval = 0;
     t->tracking_phase = TRACK_PHASE_WAIT_LINE;
     t->phase_since = now;
+}
+
+uint8_t Tracker_SetPIDGains(Tracker *t, float kp, float ki, float kd)
+{
+    if(!t) return 0U;
+    if(!isfinite(kp) || !isfinite(ki) || !isfinite(kd)) return 0U;
+    if(kp < 0.0f || kp > 5.0f || ki < 0.0f || ki > 5.0f || kd < 0.0f || kd > 0.5f) return 0U;
+    if(t->pid_config.nominal_period_ms == 0UL)
+        t->pid_config = Tracker_DefaultPIDConfig();
+    t->pid_config.kp = kp;
+    t->pid_config.ki = ki;
+    t->pid_config.kd = kd;
+    /* 参数更新后必须重置 PID 历史积分与微分滤波状态，避免旧误差突跳 */
+    PID_Init(&t->tracking_pid, &t->pid_config);
+    t->pid_clock_ready = 0;
+    return 1U;
+}
+
+void Tracker_GetPIDGains(const Tracker *t, float *kp, float *ki, float *kd)
+{
+    PID_Config cfg = (t && t->pid_config.nominal_period_ms != 0UL) ?
+                     t->pid_config : Tracker_DefaultPIDConfig();
+    if(kp) *kp = cfg.kp;
+    if(ki) *ki = cfg.ki;
+    if(kd) *kd = cfg.kd;
+}
+
+void Tracker_ResetPIDDefaults(Tracker *t)
+{
+    if(!t) return;
+    t->pid_config = Tracker_DefaultPIDConfig();
+    PID_Init(&t->tracking_pid, &t->pid_config);
+    t->pid_clock_ready = 0;
 }
 
 static void ResetTrackingPID(Tracker *t)

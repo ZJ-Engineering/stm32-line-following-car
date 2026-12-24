@@ -74,6 +74,13 @@ uint8_t SerialIO_Pop(uint8_t *byte, uint32_t *tick)
     return 1U;
 }
 
+uint8_t SerialIO_TrySendByte(uint8_t byte)
+{
+    if(USART_GetFlagStatus(USART1, USART_FLAG_TXE) == RESET) return 0U;
+    USART_SendData(USART1, byte);
+    return 1U;
+}
+
 uint8_t SerialIO_SendBytes(const uint8_t *data, uint16_t len)
 {
     uint16_t i;

@@ -60,6 +60,7 @@ typedef struct {
     uint32_t control_tick, control_interval, phase_since;
     TrackingPhase tracking_phase;
     int16_t output_left, output_right;
+    PID_Config pid_config;
     PID_Controller tracking_pid;
     uint32_t last_pid_tick;
     uint8_t pid_clock_ready;
@@ -74,9 +75,12 @@ typedef struct {
     TrackingStatus previous_status;
 } Tracker;
 
-/* Init 清空统计。Reset 只清控制历史，保留统计和外部 Line7 的滤波。 */
+/* Init 清空统计并恢复默认 PID 参数。Reset 只清控制历史，保留统计、在线调优后的 PID 增益和外部 Line7 滤波。 */
 void Tracker_Init(Tracker *t, uint32_t now);
 void Tracker_Reset(Tracker *t, uint32_t now);
+uint8_t Tracker_SetPIDGains(Tracker *t, float kp, float ki, float kd);
+void Tracker_GetPIDGains(const Tracker *t, float *kp, float *ki, float *kd);
+void Tracker_ResetPIDDefaults(Tracker *t);
 void Tracker_Update(Tracker *t, const Line7 *line, uint32_t now,
                     uint8_t base_speed, int8_t *left_speed, int8_t *right_speed);
 TrackingDiagnostics Tracker_Diagnostics(const Tracker *t, const Line7 *line, uint32_t now);

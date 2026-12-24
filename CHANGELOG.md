@@ -2,6 +2,26 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v0.3.0] - 2026-12-24
+
+> **状态说明 / Release Note**：`v0.3.0` 是本公开仓库（`ZJ-Engineering/stm32-line-following-car`）的实车调试准备正式版本。所有软件级回归测试、7 项编译期引脚冲突负例、Node.js `12/12` 离线诊断测试与隔离目录 ARMCC 5 多配置编译均已通过；**实体小车硬件采购、组装、接线、烧录与赛道实跑尚未执行（Not Verified）**。
+
+### Added / 新增
+- **Non-blocking `Trace` serial CSV export**: Integrated `Ports/F103/SerialIO` (`SerialIO_TrySendByte`) with `System/Trace` into `User/main.c` (`TRACE` / `DUMP` commands while stopped). Exports the exact 16-column CSV schema compatible with `tools/diagnostics/index.html`; aborts cleanly on run start or TX stall (`200 ms`) without blocking control or corrupting frozen samples.
+- **Extended `BenchDiag` signed single-wheel/side jog**: Added `BENCH_REMOTE`, `BenchDiag_Command`, `BenchDiag_Heartbeat`, `BenchDiag_StopMotors`, and `BenchDiag_SetCommTimeout` (preserving existing button API). Supports `L/R/A/B/C/D` forward/reverse/stop via serial (`BENCH ON/OFF/STOP/PING/<W><+|->[duty]`), off by default, duty cap (`XC_BENCH_TEST_DUTY`, default `25%`, hard max `50%`), pulse limit (`1200 ms`), and comm-timeout stop (`1500 ms`).
+- **Integrated `CmdTune` online tuning**: Added `RESET`/`DEFAULT`, `TRACE`/`DUMP`, `BENCH`, and runtime `locked` guard (stopped-only tuning by default) in `Modules/CmdTune`, plus `Tracker_SetPIDGains`/`GetPIDGains`/`ResetPIDDefaults` and `GraySensor_*` wrappers (resets PID state on gain change, rejects `NaN`/`Inf`/out-of-range/overflow, no Flash writes).
+- **Optional 2S Battery ADC module & encoder extension interface**: Added `Ports/F103/BatteryAdc.h/.c` (disabled by default via `XC_ENABLE_BATTERY_ADC=0`; sized for `2S 7.4 V` / `8.4 V` full charge with `20 kΩ / 10 kΩ + 0.1 μF` divider on `PB0/ADC1_IN8`; `BATTERY_ADC_UNDERVOLT_MV=0` by default to avoid inventing cutoff thresholds) and `Modules/SpeedLoopIf.h` (open-loop to future encoder closed-loop interface without changing base open-loop PWM).
+- **Safe debug mode & legacy compatibility macros**: Added `XC_SAFE_DEBUG_MODE` (`45%` max duty cap), `XC_LEGACY_PA10_GRAY7` (preserves legacy `PA10` sensor 7 with serial disabled), and compile-time `#error` guards in `Ports/F103/BoardPins.h` (auto-included by `Hardware/GraySensor.h`), plus `build.ps1 -ExtraDefines`.
+- **Tests & Docs**: Added `tests/test_v03_integration.c`, 7 compile-time GPIO conflict negative tests in `tests/run.ps1`, real firmware-Trace CSV parsing test in `tests/diagnostics.test.cjs` (`12/12`), `ROADMAP.md`, and updated `docs/HARDWARE.md`, `docs/PURCHASE-CHECKLIST.md`, `docs/DIAGNOSTICS-AND-REPLAY.md`, and `README.md`.
+
+### Changed / 变更（含源码核对差异）
+- **Pin default**: Moved GraySensor 7 default from `PA10` to `PB1` (`XC_ENABLE_SERIAL_CONSOLE=1`, `XC_COEXIST_ENCODER_UART=1`) to resolve `USART1_RX` conflict while preserving `PA0/PA1` for encoders and `PB0` for optional ADC; legacy `PA10` remains supported via `-DXC_LEGACY_PA10_GRAY7=1`.
+- **Motor `STBY` hardening**: Added `Motor_EnableStandby`, `Motor_DisableStandby`, and `Motor_IsStandbyEnabled`. `Motor_Init()` now leaves `PA6/PA7` (`STBY`) **LOW** (disabled) until explicit start, and every stop/e-stop/timeout/fault path pulls `STBY` LOW (hardware external `10 kΩ` pull-down resistors remain mandatory for MCU reset window).
+- **`Trace` same-ms deduplication**: `Trace_RecordEx` updates the latest slot in-place when called twice within the same `tick_ms` (e.g. `App_ControlStep` + `StopCar`), ensuring strictly monotonic timestamps for `tools/diagnostics/analysis.js`.
+- **`BoardPins.h` macro linkage fix**: Fixed `BoardPins.h` PA0 conflict check so `GraySensor.h` setting `GRAY_SENSOR_7_ALT_PIN=GPIO_Pin_0` no longer silences the `PA0` encoder conflict `#error`; wrapped `App_QueueSerialText` under `#if XC_ENABLE_SERIAL_CONSOLE` to remove unused-function warning in legacy builds, and enlarged `serial_tx_buf` to append-mode `256 B` so consecutive replies are not overwritten.
+- **Keil project**: Added `BenchDiag.c`, `CmdTune.c`, `SerialIO.c`, `BatteryAdc.c`, `BoardPins.h`, `SpeedLoopIf.h`, and `.\Ports\F103` include path to `Project.uvprojx`.
+- **Discrepancies vs initial spec**: Reused existing `Modules/BenchDiag` (extended for reverse/serial/timeout rather than rewriting), existing `Modules/CmdTune` (extended for `RESET`/`TRACE`/`BENCH`/lock), and existing `docs/HARDWARE.md` & `docs/PURCHASE-CHECKLIST.md` (completed in place rather than duplicating). Kept `Hardware/CountSensor.c` excluded because it targets `PB14` and reconfigures global NVIC grouping.
+
 ## [v0.2.0] - 2026-12-23
 
 > **版本说明 / Versioning Note**：`v0.2.0` 是本公开仓库（`ZJ-Engineering/stm32-line-following-car`）的离线诊断工具与 PID 异常保护升级发布版本；下方保留的历史固件记录 `[1.0.1]`（纯 MIT 公开版基线 `bc88d0a`）与 `[1.0.0]`（原始嵌入式工程基线）原样保留，二者分属历史固件工程版本号，避免版本含义混淆。

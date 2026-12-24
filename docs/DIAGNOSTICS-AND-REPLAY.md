@@ -82,7 +82,28 @@ Steps actions (action modes only) -> motor PWM
 
 ---
 
-## 三、从上电到低速首跑的一页式验收表
+## 三、v0.3 串口在线调参、架空点动与非阻塞导出命令速查（`115200 8N1`）
+
+默认固件已集成 `SerialIO`（`PA9/PA10`，第 7 路灰度迁至 `PB1`）+ `CmdTune` + `BenchDiag` + 非阻塞 `Trace` CSV 分片导出。所有指令**不区分大小写**，以 `\n` 或 `\r\n` 结尾：
+
+| 指令 | 允许状态 | 行为与回复说明 |
+| --- | --- | --- |
+| `?` / `LIST` | 任意 | 查询 `KP/KI/KD/SPD/TRACE/VBAT/RUN/BENCH/FAULT` |
+| `KP=<v>` / `KI=<v>` / `KD=<v>` | 仅停车（默认） | 安全范围：`KP/KI` `0..5`，`KD` `0..0.5`；拒绝 `NaN`/`Inf`/越界/超长行（返回 `ERR INVALID`）；更新后**自动清空 PID 历史**，**默认不写 Flash**；行驶中返回 `ERR LOCKED` |
+| `SPD=<v>` | 仅停车（默认） | 范围 `30..100`（`XC_SAFE_DEBUG_MODE=1` 时上限 `45`） |
+| `RESET` / `DEFAULT` | 仅停车（默认） | 恢复默认 PID 增益与 `TRACK_DEFAULT_SPEED` |
+| `STOP` | 任意 | 立即刹车、**拉低 `STBY`**、退出 `BenchDiag`、冻结 `Trace`、返回 `OK STOP` |
+| `GO` | 无故障且 `BenchDiag` 关闭 | 确认无锁存故障后重置 `Trace` 与追踪状态并发车，返回 `OK GO` |
+| `TRACE` / `DUMP` | 仅停车且 `Trace` 非空 | 冻结后通过 `SerialIO_TrySendByte()` **非阻塞分片导出**完整 16 列 CSV（兼容 `tools/diagnostics/index.html`）；**发车或串口堵死超时（200 ms）立即中止发送，绝不影响电机安全与冻结数据** |
+| `BENCH ON` / `BENCH OFF` | `ON` 须停车无故障 | 显式进入/退出架空调试模式（进入时四轮为 0、`STBY` 为低） |
+| `BENCH STOP` / `BENCH PING` | 需已 `BENCH ON` | 立即停转保持诊断态 / 刷新通信心跳（不突破单次 `pulse_ms` 上限） |
+| `BENCH <W><+|->[duty]` | 需已 `BENCH ON` 且无故障 | `<W>`：`L` 左双轮、`R` 右双轮、`A/B/C/D` 单轮；`+` 正转、`-` 反转、`0` 停止；可选占空比上限 `XC_BENCH_TEST_DUTY`（默认 `25%`，硬上限 `50%`）；单次最长 `1200 ms`、通信超时 `1500 ms` 自动停机并拉低 `STBY` |
+
+> 同毫秒内的 `StopCar()` 终态快照会原地覆盖最新 `Trace` 槽位，确保导出 CSV 的 `tick_ms` 严格单调递增，直接导入网页诊断工具不会报错。
+
+---
+
+## 四、从上电到低速首跑的一页式验收表
 
 | 序号 | 验收阶段 | 操作步骤 | 合格判据 | 状态 |
 | --- | --- | --- | --- | --- |

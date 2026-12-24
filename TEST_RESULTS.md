@@ -65,23 +65,53 @@ Target: `Visual Studio 2022 MSVC (C11)` (pure-MIT tree, zero external vendor fil
 
 ---
 
-## 3. Unverified Physical Hardware Test Plan / 尚未执行的真实硬件实验（全部待实测）
+## 3. v0.3 Bench-Readiness Branch Verification (`feature/v0.3-bench-readiness`, 2026-12-24)
+
+> 以下 v0.3 全部软件级验证均由 **Antigravity** 在原生 Windows 环境下实跑产出（Visual Studio 2022 MSVC C11 + Node.js + Keil MDK ARMCC 5 隔离临时副本），公开仓库未混入任何外部厂商库或构建产物。
+
+### 3.1 Host Regressions, Pin-Conflict Guards, Replay & Node Diagnostics
+
+| Verification Layer / 验证层 | Command / 命令 | Status / 结果 | Details / 实测详情 |
+| --- | --- | --- | --- |
+| Default MSVC host regressions | `.\tests\run.ps1` | **PASS** (exit 0) | 涵盖默认、`XC_LEGACY_PA10_GRAY7=1`、`XC_SAFE_DEBUG_MODE=1` 三套 `test_control.c`（含 `TestV03Integration`：上电 `STBY` 拉低、无自动启动、按键/串口 `BenchDiag` 正反转与超时停机、`CmdTune` `NaN/Inf`/越界/超长拒收与运行态锁定、`Trace` 同毫秒去重与非阻塞分片导出、TX 卡死超时中止、`BatteryAdc` 2S 分压核算与默认禁用欠压阈值）、`test_motor_calibration.c`、`test_modules.c` (`/W4 /WX`)、`test_sensors.c` (`/W4 /WX`) |
+| All-black-stop host regressions | `.\tests\run.ps1 -AllBlackStop` | **PASS** (exit 0) | 全套 3 组控制测试 + 7 项冲突负例 + 模块/传感器测试在 `TRACK_ALL_BLACK_IS_STOP=1` 下全部 PASS |
+| Compile-time GPIO pin conflict guards | Embedded in `.\tests\run.ps1` | **PASS** (`7/7` rejected) | 7 组冲突配置（`PA10` 旧版+串口、`PA10` 旧版+`USART1_RX`、全双工+仅 RX、`PA0` 灰度 7+单相编码器、`PB1` 灰度 7+AB 双相、`PB0` ADC+`SignalIO`、`PB1` ADC+灰度 7 `PB1`）全部按预期触发 `#error` 编译失败 |
+| 190-frame replay determinism | `.\tests\run.ps1 -ReplayInput tests/course-demo.csv` | **PASS** (exit 0) | `8459 B`，`SHA256=DDCA8B6C22D1CA6E7DBE83D6698D5648B852415000733A8081ECD71FC9022C60`（与 v0.2 基线逐字节一致；软件模拟序列，非实车数据） |
+| 14-frame extended replay determinism | `.\tests\run.ps1 -ReplayInput tests/diag-replay-sample.csv` | **PASS** (exit 0) | `1018 B`，`SHA256=EB2CAA9507D4B71AA530E4C0375C89BF5291ACF6D35BB274FF6ADF9B27B815FF`（与 v0.2 基线逐字节一致；软件模拟序列，非实车数据） |
+| Node diagnostics CSV tests (incl. v0.3 firmware Trace dump) | `node --test tests/diagnostics.test.cjs` | **PASS** (`12/12`, `72.76 ms`) | 新增第 12 项实测：直接解析 `test_v03_integration.c` 运行时由固件 `Trace` + `SerialIO` 导出的 `Build/v03-firmware-trace.csv` 并通过契约/时序/停车汇总校验 |
+
+### 3.2 Isolated Keil MDK ARMCC 5 Multi-Config Firmware Builds & HEX Verification
+
+所有编译均在仓库外的临时隔离副本中恢复本地外部依赖后完成，结束后已删除临时目录。
+
+| Config / 配置 | Build Defines | ROM / RAM (vs 64 kB / 20 kB) | `verify-hex.ps1` / 结果 |
+| --- | --- | --- | --- |
+| **Config 1: v0.3 Default**（串口 + `PB1` 灰度 7 + `BenchDiag` + `CmdTune` + `Trace`，ADC 关） | 默认（无额外宏） | RO `29924 B`, RW+ZI `7824 B (7.64 kB)`, ROM **`30008 B (29.30 kB)`** | **PASS**；`SP=0x20001E90`; `reset=0x080001F9`; `SHA256=3C3DD41CE2AFF1FD90EE57474E09A030A2E4B8A49A1538BEB24D8C6D62322813` |
+| **Config 2: Legacy `PA10` Compatibility**（保留旧接线、关串口） | `XC_LEGACY_PA10_GRAY7=1` | RO `18720 B`, RW+ZI `7552 B (7.38 kB)`, ROM **`18804 B (18.36 kB)`** | **PASS**（0 warnings, 0 errors）；`SP=0x20001D80`; `reset=0x080001DD`; `SHA256=DC2E87D66E4D4A6572D7005A352FD584DDA2E1E51363321FA83476D4965F0DB0` |
+| **Config 3: Safe Debug + Battery ADC Enabled**（限速 `45%` + 2S ADC `PB0`） | `XC_SAFE_DEBUG_MODE=1,XC_ENABLE_BATTERY_ADC=1` | RO `31140 B`, RW+ZI `7848 B (7.66 kB)`, ROM **`31224 B (30.49 kB)`** | **PASS**；`SP=0x20001EA8`; `reset=0x080001F9`; `SHA256=B3A76351D8781369DB5CA33EAE0B181B6766336B8A922CCFA6DD5A71769C3636` |
+| **Config 4: Full Module Suite (`tests/check-arm.ps1`)** | 共存模板 / 单 TB6612 | 40 源码 + 3 编码器模式 PASS；`MainLoopTemplate` ROM `28752 B (28.08 kB)` / RW+ZI `7776 B (7.59 kB)`；`BaseSingleTB6612` ROM `18184 B (17.76 kB)` / RW+ZI `6904 B (6.74 kB)` | **PASS** |
+| **Config 5: ARMCC 5 Pin Conflict Guard** | `XC_LEGACY_PA10_GRAY7=1,XC_ENABLE_SERIAL_CONSOLE=1` | — | **PASS**（按预期失败，exit `1`，报错 `Pin conflict on PA10`） |
+
+---
+
+## 4. Unverified Physical Hardware Test Plan / 尚未执行的真实硬件实验（全部待实测）
 
 以下实体小车实验**均未执行**，须在实际烧录与安全架空环境下逐项完成并另行记录：
 
 | 序号 | 硬件实验项目 | 当前状态 |
 | :---: | --- | --- |
-| 1 | STM32F103C8T6 固件烧录与上电复位源核对 | **待实测（Not Verified）** |
-| 2 | 架空车轮逐轮点动（`BenchDiag`）检查电机位置与正反转方向 | **待实测（Not Verified）** |
-| 3 | 双键急停（K1+K2）与离地/丢线自动停车功能检查 | **待实测（Not Verified）** |
-| 4 | 实际赛道地面黑白对比度下的七路灰度传感器阈值标定 | **待实测（Not Verified）** |
-| 5 | 低速赛道直线与弯道试跑验证 | **待实测（Not Verified）** |
-| 6 | 实体小车 PID 参数（Kp / Kd / Ki）逐步调试与记录 | **待实测（Not Verified）** |
-| 7 | 停车后导出真实固件 `Trace` CSV 并使用 `tools/diagnostics/index.html` 分析 | **待实测（Not Verified）** |
+| 1 | 空载稳压校准（6 V ≥4 A 电机稳压、5 V 逻辑稳压）与 `PA6/PA7` `10 kΩ` 下拉电阻核查 | **待实测（Not Verified）** |
+| 2 | STM32F103C8T6 固件烧录（建议先用 `XC_SAFE_DEBUG_MODE=1`）与上电复位源核对 | **待实测（Not Verified）** |
+| 3 | 架空车轮逐轮点动（`BenchDiag` 按键/串口正反转、限时与通信超时停机） | **待实测（Not Verified）** |
+| 4 | 双键急停（K1+K2）、串口 `STOP` 与离地/丢线自动停车功能检查（含 `STBY` 实测拉低） | **待实测（Not Verified）** |
+| 5 | 实际赛道地面黑白对比度下的七路灰度传感器（`3.3 V`，探头 7 `PB1`）阈值标定与安装尺寸实测 | **待实测（Not Verified）** |
+| 6 | 低速赛道直线/弯道试跑、`CmdTune` 在线调参（含 `NaN/Inf`/越界拒收）及 PID 参数记录 | **待实测（Not Verified）** |
+| 7 | 停车后通过 `TRACE` 导出真实固件 CSV 并使用 `tools/diagnostics/index.html` 分析 | **待实测（Not Verified）** |
+| 8 | （可选）焊接 `20 kΩ / 10 kΩ + 0.1 μF` 分压电路后启用 `XC_ENABLE_BATTERY_ADC=1` 并万用表标定 | **待实测（Not Verified）** |
 
 ---
 
-## 4. How to Run Tests Locally / 本地运行测试方法
+## 5. How to Run Tests Locally / 本地运行测试方法
 
 ```powershell
 # 1. Run PC host C tests directly out of the box (requires Visual Studio 2022 MSVC, zero external vendor files)

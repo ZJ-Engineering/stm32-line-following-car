@@ -55,6 +55,17 @@ void Trace_RecordEx(uint32_t now, uint8_t action_id, int8_t left_pwm, int8_t rig
     sample.vbat_mv          = vbat_mv;
     sample.dist_mm          = dist_mm;
 
+    /* 同毫秒内若发生停车终态覆盖记录，原地更新最新槽位，保证导出 CSV 时间戳严格单调递增 */
+    if(trace_buffer.count > 0U)
+    {
+        uint16_t prev = (uint16_t)((trace_buffer.next + TRACE_CAPACITY - 1U) % TRACE_CAPACITY);
+        if(trace_buffer.samples[prev].tick_ms == now)
+        {
+            trace_buffer.samples[prev] = sample;
+            return;
+        }
+    }
+
     trace_buffer.samples[trace_buffer.next] = sample;
     trace_buffer.next = (uint16_t)((trace_buffer.next + 1U) % TRACE_CAPACITY);
     if(trace_buffer.count < TRACE_CAPACITY) trace_buffer.count++;

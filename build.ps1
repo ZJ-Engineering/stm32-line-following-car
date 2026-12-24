@@ -1,4 +1,7 @@
-param([string]$Toolchain = 'C:\Keil_v5\ARM\ARMCC\bin')
+param(
+    [string]$Toolchain = 'C:\Keil_v5\ARM\ARMCC\bin',
+    [string[]]$ExtraDefines = @()
+)
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
@@ -35,7 +38,14 @@ try {
         $objectIndex++
         $object = 'Build/' + $objectIndex + '_' + [IO.Path]::GetFileNameWithoutExtension($source) + '.o'
         if ($file.FileType -eq '1') {
-            & "$Toolchain/armcc.exe" --cpu Cortex-M3 --c99 --apcs=interwork -g -O1 --split_sections -DSTM32F10X_MD -DUSE_STDPERIPH_DRIVER -Istart -Ilibrary -Iuser -ISystem -Ihardware -IModules -c $source -o $object
+            $defineArgs = @('-DSTM32F10X_MD', '-DUSE_STDPERIPH_DRIVER')
+            foreach ($d in $ExtraDefines) {
+                foreach ($item in ($d -split ',')) {
+                    $trimmed = $item.Trim()
+                    if ($trimmed) { $defineArgs += ('-D' + $trimmed) }
+                }
+            }
+            & "$Toolchain/armcc.exe" --cpu Cortex-M3 --c99 --apcs=interwork -g -O1 --split_sections @defineArgs -Istart -Ilibrary -Iuser -ISystem -Ihardware -IModules -IPorts/F103 -c $source -o $object
         } else {
             & "$Toolchain/armasm.exe" --cpu Cortex-M3 --apcs=interwork -g $source -o $object
         }

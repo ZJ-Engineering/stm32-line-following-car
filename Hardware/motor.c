@@ -59,14 +59,36 @@ void Motor_Init(void)
     // 初始化PWM
     PWM_Init();
 
-    // 初始状态：所有电机刹车
+    // 初始状态：所有电机刹车，并保持 STBY 拉低禁用（须经上层明确启动才使能驱动）
     Motor_BrakeAll();
+    Motor_DisableStandby();
+}
 
-    // Enable only after directions and all PWM channels have safe values.
+void Motor_EnableStandby(void)
+{
 #if defined(XC_TB6612_SINGLE_2CH) && XC_TB6612_SINGLE_2CH
     GPIO_SetBits(GPIOA, TB6612_1_STBY_PIN);
 #else
     GPIO_SetBits(GPIOA, TB6612_1_STBY_PIN | TB6612_2_STBY_PIN);
+#endif
+}
+
+void Motor_DisableStandby(void)
+{
+#if defined(XC_TB6612_SINGLE_2CH) && XC_TB6612_SINGLE_2CH
+    GPIO_ResetBits(GPIOA, TB6612_1_STBY_PIN);
+#else
+    GPIO_ResetBits(GPIOA, TB6612_1_STBY_PIN | TB6612_2_STBY_PIN);
+#endif
+}
+
+uint8_t Motor_IsStandbyEnabled(void)
+{
+#if defined(XC_TB6612_SINGLE_2CH) && XC_TB6612_SINGLE_2CH
+    return (uint8_t)((GPIOA->ODR & TB6612_1_STBY_PIN) != 0U);
+#else
+    return (uint8_t)((GPIOA->ODR & (TB6612_1_STBY_PIN | TB6612_2_STBY_PIN)) ==
+                     (TB6612_1_STBY_PIN | TB6612_2_STBY_PIN));
 #endif
 }
 

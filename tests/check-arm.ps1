@@ -100,7 +100,7 @@ LR_IROM1 0x08000000 0x00010000 {
     Write-Output "PASS: MainLoopTemplate full coexistence link (-DXC_USART1_FULL_DUPLEX=1 -DXC_COEXIST_ENCODER_UART=1 -DXC_TEMPLATE_AS_MAIN=1) -> Build/template-link/MainLoopTemplate.axf"
     foreach ($l in $sizeLines) { Write-Output ("  " + $l.Trim()) }
 
-    # 4. 完整编译并链接单块双路 TB6612 备选基础车配置 (-DXC_TB6612_SINGLE_2CH=1)
+    # 4. 完整编译并链接单块双路 TB6612 + 旧版 PA10 灰度兼容配置 (-DXC_TB6612_SINGLE_2CH=1 -DXC_LEGACY_PA10_GRAY7=1)
     $base2chSources = @(
         'Start/core_cm3.c',
         'Start/system_stm32f10x.c',
@@ -123,14 +123,17 @@ LR_IROM1 0x08000000 0x00010000 {
         'User/main.c',
         'Modules/Buttons.c',
         'Modules/Line7.c',
-        'Modules/Tracker.c'
+        'Modules/Tracker.c',
+        'Modules/BenchDiag.c',
+        'Modules/CmdTune.c',
+        'Ports/F103/BatteryAdc.c'
     )
     $b2Objs = @('"Build/template-link/startup.o"')
     $bIdx = 0
     foreach ($src in $base2chSources) {
         $bIdx++
         $obj = "Build/single-tb6612-link/${bIdx}_$([IO.Path]::GetFileNameWithoutExtension($src)).o"
-        & "$Toolchain/armcc.exe" --cpu Cortex-M3 --c99 --apcs=interwork -O1 --split_sections -DSTM32F10X_MD -DUSE_STDPERIPH_DRIVER -DXC_TB6612_SINGLE_2CH=1 -IStart -ILibrary -IUser -ISystem -IHardware -IModules -IPorts/F103 -c $src -o $obj
+        & "$Toolchain/armcc.exe" --cpu Cortex-M3 --c99 --apcs=interwork -O1 --split_sections -DSTM32F10X_MD -DUSE_STDPERIPH_DRIVER -DXC_TB6612_SINGLE_2CH=1 -DXC_LEGACY_PA10_GRAY7=1 -IStart -ILibrary -IUser -ISystem -IHardware -IModules -IPorts/F103 -c $src -o $obj
         if ($LASTEXITCODE -ne 0) { throw "Single-TB6612 compilation failed: $src" }
         $b2Objs += ('"' + $obj + '"')
     }

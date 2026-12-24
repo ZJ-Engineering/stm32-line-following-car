@@ -336,7 +336,7 @@
               <MiscControls></MiscControls>
               <Define>USE_STDPERIPH_DRIVER,STM32F10X_MD</Define>
               <Undefine></Undefine>
-              <IncludePath>.\Start;.\User;.\Library;.\System;.\Hardware;.\Modules</IncludePath>
+              <IncludePath>.\Start;.\User;.\Library;.\System;.\Hardware;.\Modules;.\Ports\F103</IncludePath>
             </VariousControls>
           </Cads>
           <Aads>
@@ -829,6 +829,61 @@
               <FileName>Buttons.h</FileName>
               <FileType>5</FileType>
               <FilePath>.\Modules\Buttons.h</FilePath>
+            </File>
+            <File>
+              <FileName>BenchDiag.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\Modules\BenchDiag.c</FilePath>
+            </File>
+            <File>
+              <FileName>BenchDiag.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\Modules\BenchDiag.h</FilePath>
+            </File>
+            <File>
+              <FileName>CmdTune.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\Modules\CmdTune.c</FilePath>
+            </File>
+            <File>
+              <FileName>CmdTune.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\Modules\CmdTune.h</FilePath>
+            </File>
+            <File>
+              <FileName>SpeedLoopIf.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\Modules\SpeedLoopIf.h</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>Ports</GroupName>
+          <Files>
+            <File>
+              <FileName>BoardPins.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\Ports\F103\BoardPins.h</FilePath>
+            </File>
+            <File>
+              <FileName>SerialIO.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\Ports\F103\SerialIO.c</FilePath>
+            </File>
+            <File>
+              <FileName>SerialIO.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\Ports\F103\SerialIO.h</FilePath>
+            </File>
+            <File>
+              <FileName>BatteryAdc.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\Ports\F103\BatteryAdc.c</FilePath>
+            </File>
+            <File>
+              <FileName>BatteryAdc.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\Ports\F103\BatteryAdc.h</FilePath>
             </File>
           </Files>
         </Group>

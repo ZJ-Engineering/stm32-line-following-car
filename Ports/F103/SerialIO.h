@@ -33,6 +33,9 @@ void SerialIO_Init(void);
 /* 非阻塞取出一个收到的字节及其到达毫秒时间戳；无数据时返回 0 */
 uint8_t SerialIO_Pop(uint8_t *byte, uint32_t *tick);
 
+/* 非阻塞尝试发送 1 字节：TXE 空则写入并返回 1，忙则立即返回 0（绝不阻塞主循环或看门狗） */
+uint8_t SerialIO_TrySendByte(uint8_t byte);
+
 /* 发送指定长度二进制字节（带单字节超时保护，绝不死等触发看门狗）；返回 1=成功 */
 uint8_t SerialIO_SendBytes(const uint8_t *data, uint16_t len);
 
