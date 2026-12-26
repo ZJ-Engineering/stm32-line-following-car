@@ -94,7 +94,22 @@ Target: `Visual Studio 2022 MSVC (C11)` (pure-MIT tree, zero external vendor fil
 
 ---
 
-## 4. Unverified Physical Hardware Test Plan / 尚未执行的真实硬件实验（全部待实测）
+## 4. v0.4 Open-Source Hardware PCB & CAD Static Verification (`feature/v0.4-hardware-cad`, 2026-12-26)
+
+> 本节仅记录静态数字制造文件与 CAD 几何校验结果；**实物打样、焊接、3D 打印试装、通电与赛道实跑均尚未执行（Not Verified）**。
+
+| Verification Layer / 验证层 | Target / 对象 | Status / 结果 | Details / 实测详情 |
+| --- | --- | --- | --- |
+| Carrier PCB netlist & schematic ERC | `hw-design/pcb/`（`30` 器件 / `141` 焊盘） | **PASS** | 原理图与 PCB 全部 141 个电气焊盘逐一匹配；ERC `0` 错误 / `2` 说明性警告（预留 `NRST`、占位编号）；PCB DRC `0` 错误 |
+| Carrier PCB Gerber geometry & drills | `Gerber-STM32_LineCar_v03_Carrier.zip` | **PASS** | `94.996 × 84.9884 mm` 双层，`188` 孔（含 `4× 3.2004 mm` NPTH）；`0` 短路 / `0` 开路 / `0` 孤立铜片；顶/底层最小异网间距 `7.0017 / 7.0042 mil`；`SHA256=572b000e85c39d33db66490a237455217f3b7bf438024a304f2a5a6d199e9639` |
+| Carrier PCB A4 1:1 drill sheet | `Drill-Test-1to1-A4.pdf` | **PASS** | 横纵 `50.00 mm` 标尺，188 孔中心与孔径匹配 Excellon 钻孔文件 |
+| Full-car 3D CAD static interference | `LC_00_LineCar_v03`（含多芯彩线、扎带、紧凑云台） | **PASS** | `rebuild=True`、`total=146`、`top=7`、`unique=69`、`missing=0`、`errors=0`、**`interferences=0`**、`STEP ok=True (e=0, w=0)` |
+| Chassis & fork DXF fabrication check | `01_Deck_3mm_rev2.dxf` / `02_HJXJ7_Fork_3mm_rev2.dxf` | **PASS** | 底盘 51 环（最小筋宽 `2.850 mm`）、前叉 9 环（最小筋宽 `2.450 mm`）、PCB 188 钻孔对照偏差 `0.0 mm` |
+| 3D-printable STL manifold check | `hw-design/cad/3d-print-stl/*.stl`（11 件） | **PASS** (`11/11`) | 全部 `solids=1`、`manifold=True`、`non_manifold_edges=0`（总大小 `1.59 MB`） |
+
+---
+
+## 5. Unverified Physical Hardware Test Plan / 尚未执行的真实硬件实验（全部待实测）
 
 以下实体小车实验**均未执行**，须在实际烧录与安全架空环境下逐项完成并另行记录：
 
@@ -111,7 +126,7 @@ Target: `Visual Studio 2022 MSVC (C11)` (pure-MIT tree, zero external vendor fil
 
 ---
 
-## 5. How to Run Tests Locally / 本地运行测试方法
+## 6. How to Run Tests Locally / 本地运行测试方法
 
 ```powershell
 # 1. Run PC host C tests directly out of the box (requires Visual Studio 2022 MSVC, zero external vendor files)

@@ -41,6 +41,18 @@
 - **GPIO 冲突编译期防呆 & STBY 启动保护**：`Ports/F103/BoardPins.h` 拦截 `PA10`、`PA0`、`PB0`、`PB1` 冲突配置（支持 `-DXC_LEGACY_PA10_GRAY7=1` 旧接线兼容）；`Motor_Init()` 后保持 `STBY` 拉低禁用，上电绝不自动行驶，并支持 `-DXC_SAFE_DEBUG_MODE=1` 低速调试预设（默认上限 `45%`）。
 - **可选 2S 电池 ADC 与编码器闭环接口**：`Ports/F103/BatteryAdc.*` 面向 `2S 7.4 V`（满充 `8.4 V`）提供 `20 kΩ / 10 kΩ + 0.1 μF` 分压核算与滤波（默认关闭，不凭空假定欠压阈值）；`Modules/SpeedLoopIf.h` 预留未来编码器闭环接口，不改动基础车开环 PWM。
 
+### v0.4 开源硬件载板与 3D 整车结构包
+
+本项目现已从“纯固件仓库”扩展为 **固件 + 载板 PCB + 3D 机械结构** 完整开源工程（所有硬件设计均已完成静态数字校验，**实物打样、焊接、3D 打印试装与跑轨实测尚未执行**）：
+
+| 载板 PCB（95 × 85 mm 双层） | 整车 3D 机械与线束（阶段 1–6） |
+| :---: | :---: |
+| ![PCB 合视图](hw-design/pcb/images/PCB-Combined-HD.png) | ![整车等轴测](hw-design/cad/views/LineCar_RealWire_isometric.png) |
+
+- **载板 PCB 制造包**：[`hw-design/pcb/`](hw-design/pcb/README.md)（已通过 0 DRC / 0 短路断路复核的 Gerber、`188` 钻孔与原理图一致、原理图 PDF、1:1 A4 孔位试装图、CPL 与接线朝向图）。
+- **整车 3D 机械与打印包**：[`hw-design/cad/`](hw-design/cad/README.md)（`146` 组件引用静态 **`0` 干涉**、**11/11** 单实体流形 3D 打印 STL、底盘/前叉加工 DXF、1:1 A4 试装图、`HJ-XJ7` 九芯防反接换序图、电源拓扑与 T1–T10 尼龙扎带理线表）。
+- **完整 `.STEP` 交换模型**：因体积较大，全车与 11 件结构件 `.step` 源文件作为 GitHub Release 附件分发，保持 Git 仓库轻量清爽。
+
 ### 控制架构与核心特性
 
 - **10 ms 非阻塞控制循环**（`User/main.c`）：真实毫秒节拍调度，不补发陈旧帧；按键防抖、运行故障锁存（`System/Runtime.c`）与 128 帧运行轨迹记录（`System/Trace.c`）。
@@ -59,6 +71,7 @@
 ├── Examples/                # 模块调用与电赛组合模板
 ├── Ports/                   # 外设引脚与硬件适配层
 ├── tools/diagnostics/       # 零依赖离线 CSV 诊断可视化页（index.html / analysis.js / ui.js / style.css）
+├── hw-design/                # v0.4 开源硬件：pcb/（双层载板 Gerber/原理图/1:1 孔位图）与 cad/（11 件 STL/DXF/接线图）
 ├── tests/                   # PC 端 C 单元测试（自带原创桩头 tests/host/stm32f10x.h）、CSV 回放、Node 诊断测试与 run.ps1
 ├── docs/                    # 调试手册、原理教学、硬件选型与采购清单
 ├── Project.uvprojx          # Keil MDK 工程文件（Target 1）
@@ -140,6 +153,15 @@ An **STM32F103C8T6** four-wheel differential-drive line-following car firmware (
 - **v0.3 Bench-Readiness Features**: Non-blocking post-stop `TRACE` CSV export (compatible with `tools/diagnostics/index.html`), `BenchDiag` signed L/R/single-wheel jog with duty/pulse/comm-timeout caps (off by default), `CmdTune` stopped-only online PID/speed tuning with `NaN`/`Inf`/range rejection and `RESET` (no Flash write), compile-time GPIO conflict `#error` guards (`Ports/F103/BoardPins.h`), safe low-speed build flag (`-DXC_SAFE_DEBUG_MODE=1`), optional 2S `7.4 V` ADC battery divider module (`-DXC_ENABLE_BATTERY_ADC=1`, disabled by default with no invented cutoff threshold), and future encoder speed-loop interface (`Modules/SpeedLoopIf.h`). See [`docs/HARDWARE.md`](docs/HARDWARE.md), [`docs/PURCHASE-CHECKLIST.md`](docs/PURCHASE-CHECKLIST.md), and [`ROADMAP.md`](ROADMAP.md).
 - **Control Architecture**: Deterministic 10 ms foreground control step (`User/main.c`), full PID with derivative low-pass filter and conditional anti-windup (`System/PID.c`), 3-frame majority sensor filtering, fault latching (`System/Runtime.c`), and 128-frame trace buffer (`System/Trace.c`).
 - **Modular C Kit (`Modules/`)**: Independent, host-compiled modules for tracking, odometry, wheel PI, MPU6050/WitIMU, URM09 ultrasonic, binary vision framing, servo control, serial CLI tuning, and safety arbitration.
+
+### Open-Source Carrier PCB & 3D CAD Package (v0.4)
+
+The repository now includes both the **custom 2-layer carrier PCB** (`94.996 × 84.9884 mm`, DRC `0` errors, Gerber-verified `0` shorts/opens/islands, `188` drills) and the **full-car 3D mechanical CAD package** (`146` refs, `0` static interferences, `11/11` single-solid manifold STLs, DXF deck/fork drawings, 1:1 A4 drill sheets, `HJ-XJ7` 9-pin crossover diagram, and power harness / zip-tie guide):
+
+- Carrier PCB package: [`hw-design/pcb/README.md`](hw-design/pcb/README.md)
+- 3D Mechanical & STL package: [`hw-design/cad/README.md`](hw-design/cad/README.md)
+- Full `.STEP` CAD sources are distributed via GitHub Release assets to keep the Git history lightweight.
+- **Verification boundary**: All PCB/CAD checks are digital/static verifications; physical PCB fabrication, 3D printing, assembly, power-on, and track runs are **not yet verified**.
 
 ### Build & Host Unit Tests
 

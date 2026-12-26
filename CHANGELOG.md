@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v0.4.0] - 2026-12-26
+
+> **状态说明 / Release Note**：`v0.4.0` 为公开仓库新增 **开源硬件载板 PCB 与 3D 整车机械结构包**（`hw-design/`），所有固件源码与 `v0.3.0` 逻辑保持不变。PCB Gerber 连通性/间距、网表一致性、CAD 静态零干涉（`146` 引用 / `0` 干涉）与 `11/11` 3D 打印 STL 流形校验均已通过；**实物打样、焊接、3D 打印试装、通电与赛道实跑尚未执行（Not Verified）**。
+
+### Added / 新增
+- **Carrier PCB manufacturing package (`hw-design/pcb/`)**: Added verified 2-layer `94.996 × 84.9884 mm` carrier board Gerber ZIP (`SHA-256: 572b000e85c39d33db66490a237455217f3b7bf438024a304f2a5a6d199e9639`), schematic PDF, 1:1 A4 drill test sheet (`50.00 mm` calibration rulers, `188` drills matched), CPL reference CSV, HD board previews, wiring orientation diagram, and safety/bring-up README.
+- **Full-car 3D mechanical CAD package (`hw-design/cad/`)**: Added `11` single-solid manifold 3D-printable STL parts (`1.59 MB` total, covering Stage 1 chassis/clamps/KCD1 switch box/Mini fuse clip/WAGO 221-413 holder and Stage 4–6 expansion mounts/top deck/compact 2-DOF gimbal), `3 mm` deck & fork fabrication DXFs, 1:1 A4 deck/fork drill sheet, `HJ-XJ7` 9-pin anti-reverse crossover diagram, dual/triple-UBEC power harness diagram, real multi-core wire / zip-tie assembly views, and CAD/STL documentation.
+- **Documentation updates**: Updated `README.md` (CN/EN overview, previews, directory tree), `ROADMAP.md` (reflecting digital PCB & CAD completion), and `TEST_RESULTS.md` (new Section 4 static PCB/CAD verification summary). Large editable `.STEP` sources are packaged externally for GitHub Release attachment rather than committed into Git history.
+
 ## [v0.3.0] - 2026-12-24
 
 > **状态说明 / Release Note**：`v0.3.0` 是本公开仓库（`ZJ-Engineering/stm32-line-following-car`）的实车调试准备正式版本。所有软件级回归测试、7 项编译期引脚冲突负例、Node.js `12/12` 离线诊断测试与隔离目录 ARMCC 5 多配置编译均已通过；**实体小车硬件采购、组装、接线、烧录与赛道实跑尚未执行（Not Verified）**。
